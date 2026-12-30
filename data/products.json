@@ -3,7 +3,7 @@
   "products": [
     {
       "id": "living-001",
-      "category": "living",
+      "category": "essentials",
       "name": "3겹 롤화장지 30롤",
       "partner": "coupang",
       "reason": "3겹·30m×30롤 기준",
@@ -24,7 +24,7 @@
     },
     {
       "id": "living-002",
-      "category": "living",
+      "category": "essentials",
       "name": "세탁세제 리필 3L",
       "partner": "coupang",
       "reason": "3L 리필 용량 기준",
@@ -45,7 +45,7 @@
     },
     {
       "id": "living-003",
-      "category": "living",
+      "category": "essentials",
       "name": "건조기 시트 200매",
       "partner": "coupang",
       "reason": "200매·1회 1장 기준",
@@ -65,7 +65,7 @@
     },
     {
       "id": "living-004",
-      "category": "living",
+      "category": "essentials",
       "name": "주방세제 리필 1.2L×4",
       "partner": "naver",
       "reason": "1.2L×4통 묶음 기준",
@@ -86,7 +86,7 @@
     },
     {
       "id": "living-005",
-      "category": "living",
+      "category": "saving",
       "name": "멸균우유 1L×24",
       "partner": "naver",
       "reason": "1L×24팩·상온 보관 기준",
@@ -106,7 +106,7 @@
     },
     {
       "id": "living-006",
-      "category": "living",
+      "category": "essentials",
       "name": "핸드워시 리필 1L",
       "partner": "oliveyoung",
       "reason": "1L 리필 용량 기준",
@@ -126,7 +126,7 @@
     },
     {
       "id": "living-007",
-      "category": "living",
+      "category": "essentials",
       "name": "섬유유연제 리필 2.4L",
       "partner": "coupang",
       "reason": "2.4L 대용량 리필 기준",
@@ -147,7 +147,7 @@
     },
     {
       "id": "living-008",
-      "category": "living",
+      "category": "essentials",
       "name": "무형광 키친타월 6롤",
       "partner": "coupang",
       "reason": "무형광 6롤 구성 기준",
@@ -167,7 +167,7 @@
     },
     {
       "id": "living-009",
-      "category": "living",
+      "category": "essentials",
       "name": "주방 고무장갑 10켤레",
       "partner": "naver",
       "reason": "10켤레 묶음 구성 기준",
@@ -187,7 +187,7 @@
     },
     {
       "id": "living-010",
-      "category": "living",
+      "category": "saving",
       "name": "압축형 지퍼백 대용량",
       "partner": "coupang",
       "reason": "압축형 지퍼백 대용량 기준",
@@ -207,7 +207,7 @@
     },
     {
       "id": "living-011",
-      "category": "living",
+      "category": "essentials",
       "name": "세면 타월 10장",
       "partner": "naver",
       "reason": "10장 묶음 구성 기준",
@@ -227,7 +227,7 @@
     },
     {
       "id": "living-012",
-      "category": "living",
+      "category": "saving",
       "name": "제습제 리필 12개입",
       "partner": "coupang",
       "reason": "12개입 구성 기준",
@@ -247,7 +247,7 @@
     },
     {
       "id": "living-013",
-      "category": "living",
+      "category": "saving",
       "name": "보온 텀블러 500ml",
       "partner": "oliveyoung",
       "reason": "500ml 보온 텀블러 기준",

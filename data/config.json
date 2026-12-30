@@ -1,13 +1,13 @@
 {
   "site": {
     "lang": "ko",
-    "title": "VialiS Select · 생활비 & 여행 준비물",
-    "description": "매달 나가는 생활비와 여행 준비물만 골라 담은 셀렉트 허브. 상품명·태그 검색, 제휴사 필터, 가격순 정렬을 지원합니다."
+    "title": "VialiS Select · 생활비·생필품·여행 준비물",
+    "description": "매달 나가는 생활비와 생필품, 여행 준비물만 골라 담은 셀렉트 허브. 상품명·태그 검색, 제휴사 필터, 가격순 정렬을 지원합니다."
   },
   "brand": {
     "name": "VialiS Select",
-    "subtitle": "생활비 & 여행 준비물",
-    "tagline": "매달 나가는 생활비와 여행 준비물을 스펙·기준으로 정리한 셀렉트 허브.",
+    "subtitle": "생활비·생필품·여행 준비물",
+    "tagline": "매달 나가는 생활비·생필품과 여행 준비물을 스펙·기준으로 정리한 셀렉트 허브.",
     "preview_note": "미리보기 · 가격은 예시이며 링크는 승인 후 연결됩니다."
   },
   "contact": {
@@ -72,10 +72,17 @@
   },
   "categories": [
     {
-      "id": "living",
-      "label": "생활비·생필품",
-      "description": "매달 반복되는 소모품을 단가·용량 기준으로 정리.",
+      "id": "saving",
+      "label": "생활비",
+      "description": "매달 반복되는 식료품·절약 소모품을 단가·용량 기준으로 정리.",
       "default_icon": "basket",
+      "tint": "sage"
+    },
+    {
+      "id": "essentials",
+      "label": "생필품",
+      "description": "화장지·세제·키친타월 같은 데일리 소모품을 용량·구성 기준으로 정리.",
+      "default_icon": "roll",
       "tint": "sage"
     },
     {
