@@ -1,0 +1,134 @@
+{
+  "site": {
+    "lang": "ko",
+    "title": "VialiS Select · 생활비 & 여행 준비물",
+    "description": "매달 나가는 생활비와 여행 준비물만 골라 담은 셀렉트 허브. 상품명·태그 검색, 제휴사 필터, 가격순 정렬을 지원합니다."
+  },
+  "brand": {
+    "name": "VialiS Select",
+    "subtitle": "생활비 & 여행 준비물",
+    "tagline": "매달 나가는 생활비와 여행 준비물을 스펙·기준으로 정리한 셀렉트 허브.",
+    "preview_note": "미리보기 · 가격은 예시이며 링크는 승인 후 연결됩니다."
+  },
+  "contact": {
+    "email": "vialis.lab@gmail.com",
+    "button_label": "협업 문의",
+    "mail_subject": "[VialiS Select] 협업·비즈니스 제안 문의"
+  },
+  "inapp_banner": {
+    "enabled": true,
+    "text": "링크가 안 열리면 우측 상단 ··· → 외부 브라우저에서 열기",
+    "close_label": "안내 닫기"
+  },
+  "disclosure": {
+    "enabled": true,
+    "short_text": "광고 · 제휴 링크 포함 — 쿠팡 파트너스·네이버 쇼핑 커넥트·올리브영 큐레이터 활동으로 구매 시 일정액의 수수료를 제공받습니다.",
+    "title": "제휴 링크 안내",
+    "intro": "이 페이지의 상품 링크로 구매가 이뤄지면 아래와 같이 일정액의 수수료를 제공받습니다. 구매 가격에는 영향이 없습니다.",
+    "items": [
+      {
+        "partner": "coupang",
+        "label": "쿠팡 파트너스",
+        "text": "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다."
+      },
+      {
+        "partner": "naver",
+        "label": "네이버 쇼핑 커넥트",
+        "text": "이 포스팅은 네이버 쇼핑 커넥트 활동의 일환으로, 판매 발생 시 수수료를 제공받습니다."
+      },
+      {
+        "partner": "oliveyoung",
+        "label": "올리브영 쇼핑 큐레이터",
+        "text": "이 포스팅은 올리브영 쇼핑 큐레이터 활동의 일환으로, 구매 시 일정 금액의 수수료를 제공받습니다."
+      }
+    ]
+  },
+  "price_notice": {
+    "text": "표시 가격은 변동될 수 있으며, 최종 가격·재고는 이동한 판매처에서 확인하세요."
+  },
+  "price_labels": {
+    "sample": "예시·제휴 승인 전",
+    "sample_active": "예시 가격·미확인",
+    "sample_note": "기준일 미확인",
+    "pending": "추적 준비",
+    "down": "▼ 하락",
+    "up": "▲ 상승",
+    "flat": "유지",
+    "checked_prefix": "기준일",
+    "unchecked": "기준일 미확인",
+    "history": "가격 이력"
+  },
+  "banner": {
+    "enabled": true,
+    "mode": "empty",
+    "label": "배너 자리",
+    "headline": "협업 배너 자리 — 입점·제휴 문의",
+    "description": "지역 소상공인·브랜드의 입점 배너가 들어가는 자리입니다.",
+    "cta_label": "입점 문의",
+    "mail_subject": "[VialiS Select] 배너 입점·제휴 문의",
+    "image": null,
+    "url": null,
+    "alt": null
+  },
+  "categories": [
+    {
+      "id": "living",
+      "label": "생활비·생필품",
+      "description": "매달 반복되는 소모품을 단가·용량 기준으로 정리.",
+      "default_icon": "basket",
+      "tint": "sage"
+    },
+    {
+      "id": "travel",
+      "label": "여행 준비물",
+      "description": "출발 전에 챙길 여행 준비물을 스펙 기준으로 정리.",
+      "default_icon": "suitcase",
+      "tint": "sand"
+    }
+  ],
+  "partners": [
+    {
+      "id": "coupang",
+      "label": "쿠팡",
+      "tone": "coupang"
+    },
+    {
+      "id": "naver",
+      "label": "네이버",
+      "tone": "naver"
+    },
+    {
+      "id": "oliveyoung",
+      "label": "올리브영",
+      "tone": "oliveyoung"
+    }
+  ],
+  "status_labels": {
+    "draft": "준비중",
+    "active": "판매중"
+  },
+  "sort": {
+    "default": "latest",
+    "options": [
+      {
+        "id": "latest",
+        "label": "최신순"
+      },
+      {
+        "id": "price_asc",
+        "label": "낮은 가격순"
+      },
+      {
+        "id": "price_desc",
+        "label": "높은 가격순"
+      }
+    ]
+  },
+  "pagination": {
+    "page_size": 12
+  },
+  "footer": {
+    "note": "표시 가격은 변동될 수 있으며, 최종 가격·재고는 이동한 판매처에서 확인하세요. 실제 링크는 제휴 승인 후 연결되며, 카드 정보는 주기적으로 갱신합니다.",
+    "copyright": "© 2026 VialiS Select"
+  }
+}
