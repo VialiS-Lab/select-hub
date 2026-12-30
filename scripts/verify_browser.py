@@ -6,7 +6,7 @@
   python3 work/select-hub/scripts/verify_browser.py http://127.0.0.1:8765
 
 검증:
-  · 모바일 390×844 첫 화면: 인앱 안내 1줄 → 헤더 → 공정위 슬림 띠(헤더 직하, 3사 명시·확정형) → 카테고리 필 → 툴바 → 가격 안내 → 2열 카드
+  · 모바일 390×844 첫 화면: 인앱 안내 1줄 → 헤더 → 공정위 슬림 띠(헤더 직하, 3사 명시·확정형) → 카테고리 필 → 툴바 → 가격 안내 → 기본 컴팩트 리스트(상품 4개 이상 완전 노출·60px 썸네일) → 툴바 보기 토글로 카드(2열)·리스트 전환 확인
   · 빈 배너 슬롯(mode: empty) 미렌더링, 카드 1행(2장) 이상 완전 노출 + 2행 상단 노출(bounding box 실측)
   · draft 샘플: '예시·제휴 승인 전' 배지 · '기준일 미확인' · 빈 그래프(SVG)만 표시, 데이터 스파크라인·가격 이력 없음, 최저가/후기성 문구 0건
   · 카드 한 줄 스펙 문구: 공백 포함 16자 이내 · 말줄임/잘림 없음(모바일 생활비 13개·여행 8개 전수)
@@ -179,6 +179,51 @@ def label_problems(gc):
     return bad, outside
 
 
+VIEW_JS = """() => {
+  const vh = window.innerHeight;
+  const grid = document.getElementById('grid');
+  const cards = [...grid.querySelectorAll('.card')];
+  const rect = el => el.getBoundingClientRect();
+  const first = cards[0] || null;
+  const thumb = first ? first.querySelector('.thumb') : null;
+  const tr = thumb ? rect(thumb) : null;
+  const btn = v => document.querySelector('.view-btn[data-view="' + v + '"]');
+  const visible = cards.filter(c => { const r = rect(c); return r.top >= 0 && r.bottom <= vh; });
+  const nameEl = first ? first.querySelector('.card-name') : null;
+  const badgeEl = first ? first.querySelector('.badge') : null;
+  const rowStatusEl = first ? first.querySelector('.row-status') : null;
+  const br = badgeEl ? rect(badgeEl) : null;
+  const nameRect = nameEl ? rect(nameEl) : null;
+  return {
+    isList: grid.classList.contains('is-list'),
+    dataView: grid.dataset.view || null,
+    cols: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+    visibleCount: visible.length,
+    visibleIds: visible.map(c => c.dataset.id),
+    thumbW: tr ? +tr.width.toFixed(1) : null,
+    thumbH: tr ? +tr.height.toFixed(1) : null,
+    thumbRatio: tr ? +(tr.height / tr.width).toFixed(3) : null,
+    badge: br ? { w: +br.width.toFixed(1), h: +br.height.toFixed(1) } : null,
+    rowStatusShown: rowStatusEl ? (getComputedStyle(rowStatusEl).display !== 'none') : false,
+    rowStatusText: rowStatusEl ? rowStatusEl.textContent : null,
+    kickerShown: first ? getComputedStyle(first.querySelector('.card-kicker')).display !== 'none' : null,
+    firstTop: first ? +rect(first).top.toFixed(1) : null,
+    firstBottom: first ? +rect(first).bottom.toFixed(1) : null,
+    firstHeight: first ? +rect(first).height.toFixed(1) : null,
+    nameClipped: nameEl ? (nameEl.scrollWidth > nameEl.clientWidth + 1 || nameEl.scrollHeight > nameEl.clientHeight + 1) : null,
+    listPressed: btn('list') ? btn('list').getAttribute('aria-pressed') : null,
+    gridPressed: btn('grid') ? btn('grid').getAttribute('aria-pressed') : null,
+    scrollW: document.documentElement.scrollWidth,
+    vw: window.innerWidth,
+    gridTop: +rect(grid).top.toFixed(1),
+  };
+}"""
+
+
+def view_state(page):
+    return page.evaluate(VIEW_JS)
+
+
 def card_state(page):
     return page.evaluate(
         """() => {
@@ -287,6 +332,31 @@ def run():
         check("모바일 초기 카드 12개(페이지 크기) + 더 보기 노출", s0["count"] == 12 and not s0["moreHidden"], f"카드 {s0['count']}개 / 더보기 '{s0['moreText']}' / {s0['countText']}")
         check("제휴사 필터 초기값 전체", s0["activeChip"] == "all", str(s0["activeChip"]))
         check("정렬 초기값 최신순", s0["sortValue"] == "latest", s0["sortValue"])
+
+        # --- 기본 보기: 컴팩트 리스트(list) ---
+        lv = view_state(page)
+        check("모바일 기본 보기 = 컴팩트 리스트(list): #grid.is-list · 토글 list 눌림/grid 안 눌림 · 1열",
+              lv["isList"] and lv["dataView"] == "list" and lv["cols"] == 1
+              and lv["listPressed"] == "true" and lv["gridPressed"] == "false",
+              f"isList={lv['isList']} / data-view={lv['dataView']} / cols={lv['cols']} / list={lv['listPressed']} grid={lv['gridPressed']}")
+        check("모바일 리스트 첫 화면(390×844): 상품 4개 이상 완전 노출 · 작은 정사각 썸네일 56~64px · 가로 넘침 없음 · '준비중' 태그",
+              lv["visibleCount"] >= 4 and 56 <= lv["thumbW"] <= 64 and abs(lv["thumbW"] - lv["thumbH"]) <= 1
+              and lv["scrollW"] <= 390 and lv["rowStatusShown"] and lv["rowStatusText"] == "준비중"
+              and lv["kickerShown"] is False and lv["nameClipped"] is False,
+              f"완전 노출 {lv['visibleCount']}개(첫 행 {lv['firstTop']}~{lv['firstBottom']}, 높이 {lv['firstHeight']}px) / 썸네일 {lv['thumbW']}×{lv['thumbH']} / ids={lv['visibleIds'][:6]} / scrollW={lv['scrollW']}")
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(150)
+        page.screenshot(path=str(ROOT / "preview-mobile-top.png"), full_page=False)
+
+        # 뷰 전환 토글: 카드(grid)로 전환
+        page.click('.view-btn[data-view="grid"]')
+        page.wait_for_timeout(200)
+        gvv = view_state(page)
+        check("뷰 전환 토글 → 카드(grid): is-list 해제 · 2열 그리드 · 토글 상태 반전 · url view=grid",
+              (not gvv["isList"]) and gvv["dataView"] == "grid" and gvv["cols"] == 2
+              and gvv["listPressed"] == "false" and gvv["gridPressed"] == "true" and "view=grid" in page.url
+              and gvv["rowStatusShown"] is False,
+              f"isList={gvv['isList']} / cols={gvv['cols']} / grid={gvv['gridPressed']} / url={page.url}")
 
         m = layout_metrics(page)
         cards = cards_info(page)
@@ -416,10 +486,16 @@ def run():
 
         text_checks(cards, "생활비 탭")
 
-        # 스크린샷 (초기 상태)
+        # 스크린샷 (카드 보기 전체) → 리스트로 복귀해 이후 기능 검증
         page.mouse.move(2, 2)
         page.screenshot(path=str(ROOT / "preview-mobile.png"), full_page=True)
-        page.screenshot(path=str(ROOT / "preview-mobile-top.png"), full_page=False)
+        page.click('.view-btn[data-view="list"]')
+        page.wait_for_timeout(200)
+        bl = view_state(page)
+        check("뷰 전환 토글 → 리스트 복귀: is-list·1열·토글 상태·url ?view 제거·썸네일 56~64px",
+              bl["isList"] and bl["cols"] == 1 and bl["listPressed"] == "true" and bl["gridPressed"] == "false"
+              and "view=grid" not in page.url and 56 <= bl["thumbW"] <= 64,
+              f"isList={bl['isList']} / thumb {bl['thumbW']}×{bl['thumbH']} / url={page.url}")
 
         # --- 더 보기 ---
         page.click("#more-btn")
@@ -865,6 +941,19 @@ def run():
         attach(page3, bucket)
         page3.goto(BASE + "/", wait_until="networkidle")
         page3.wait_for_selector("#grid .card")
+
+        dl = view_state(page3)
+        check("데스크톱 1280×800 기본 리스트 뷰: 2열 컴팩트 행 · 첫 화면 상품 6개 이상 완전 노출 · 썸네일 56~64px · 가로 스크롤 없음",
+              dl["isList"] and dl["cols"] == 2 and dl["visibleCount"] >= 6 and dl["scrollW"] <= 1280
+              and 56 <= dl["thumbW"] <= 64 and dl["listPressed"] == "true",
+              f"isList={dl['isList']} / cols={dl['cols']} / 완전 노출 {dl['visibleCount']}개 / 썸네일 {dl['thumbW']}×{dl['thumbH']} / scrollW={dl['scrollW']}")
+        page3.mouse.move(2, 2)
+        page3.wait_for_timeout(150)
+        page3.screenshot(path=str(ROOT / "preview-desktop.png"), full_page=False)
+        page3.screenshot(path=str(ROOT / "preview-desktop-full.png"), full_page=True)
+
+        page3.click('.view-btn[data-view="grid"]')
+        page3.wait_for_timeout(200)
         d = page3.evaluate(
             """() => {
               const vh = window.innerHeight;
@@ -881,7 +970,7 @@ def run():
               };
             }"""
         )
-        check("데스크톱 1280×800: 중앙 max-width 1120px · 4열 그리드",
+        check("데스크톱 1280×800 카드(grid) 전환: 중앙 max-width 1120px · 4열 그리드",
               abs(d["app"]["width"] - 1120) <= 1 and d["cols"] == 4,
               f"앱 폭 {d['app']['width']}px / 그리드 {d['cols']}열 / 카드 폭 {d['cards'][0]['width']}px")
         check("데스크톱: 가로 스크롤 없음 · 공정위 띠 1줄 · 첫 화면 카드 4장 이상 완전 노출",
@@ -895,8 +984,7 @@ def run():
               and d_notice == PRICE_NOTICE,
               f"카드 {len(d_cards)}장 / 최대 설명 {max(c['reasonLen'] for c in d_cards)}자 / 안내 '{d_notice}'")
         page3.mouse.move(2, 2)
-        page3.screenshot(path=str(ROOT / "preview-desktop.png"), full_page=False)
-        page3.screenshot(path=str(ROOT / "preview-desktop-full.png"), full_page=True)
+        page3.screenshot(path=str(ROOT / "preview-desktop-grid.png"), full_page=False)
         ctx3.close()
 
         browser.close()
