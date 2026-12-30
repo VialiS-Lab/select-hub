@@ -5,12 +5,13 @@ data/products.json 을 검증하고, 상품을 추가하거나 제휴 링크를 
 active 상품의 실측 가격 이력을 기록합니다(미니 폴센트 1단계).
 직접 JSON 을 편집해도 되지만, 이 스크립트를 쓰면 필드 검사와 포맷 유지가 자동입니다.
 
-카테고리(categories, data/config.json): saving=생활비 | essentials=생필품 | travel=여행 준비물
+카테고리(categories, data/config.json): essentials=생필품 | travel=여행 준비물 (2탭)
+소분류(group): 각 카테고리의 subcategories 중 하나 (예: 욕실·세탁 bath-laundry, 주차·식료품 kitchen-food …)
 
 사용 예:
   python3 scripts/add_product.py validate
   python3 scripts/add_product.py list
-  python3 scripts/add_product.py add --category essentials --name "3겹 롤화장지 30롤" \
+  python3 scripts/add_product.py add --category essentials --group bath-laundry --name "3겹 롤화장지 30롤" \
       --partner coupang --reason "3겹·30m×30롤 기준" --price 18900 \
       --tags "대용량,소모품" --icon roll --price-note "30m·30롤 기준가"
   python3 scripts/add_product.py activate essentials-001 --url "https://link.coupang.com/a/..."
@@ -40,9 +41,9 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 ICON_RE = re.compile(r"^[a-z0-9_-]+$")
 URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 
-REQUIRED_FIELDS = ("id", "category", "name", "partner", "reason", "status", "added_at")
+REQUIRED_FIELDS = ("id", "category", "group", "name", "partner", "reason", "status", "added_at")
 FIELD_ORDER = (
-    "id", "category", "name", "partner", "reason", "price", "price_status", "price_note",
+    "id", "category", "group", "name", "partner", "reason", "price", "price_status", "price_note",
     "checked_at", "price_history", "price_trend", "tags", "icon", "url", "status", "added_at",
 )
 
@@ -88,13 +89,19 @@ def as_product_list(data: object) -> tuple[list, dict]:
     raise CliError("products.json 구조가 올바르지 않습니다. 최상위는 {\"products\": [...]} 또는 배열이어야 합니다.")
 
 
-def config_ids(config: dict) -> tuple[list[str], list[str]]:
+def config_ids(config: dict) -> tuple[list[str], list[str], dict[str, list[str]]]:
+    """(카테고리 id 목록, 제휴사 id 목록, 카테고리별 소분류 id 목록)을 꺼낸다."""
     categories = config.get("categories") or []
     partners = config.get("partners") or []
-    return (
-        [str(c.get("id")) for c in categories if isinstance(c, dict) and c.get("id")],
-        [str(p.get("id")) for p in partners if isinstance(p, dict) and p.get("id")],
-    )
+    cat_ids = [str(c.get("id")) for c in categories if isinstance(c, dict) and c.get("id")]
+    groups: dict[str, list[str]] = {}
+    for c in categories:
+        if not isinstance(c, dict) or not c.get("id"):
+            continue
+        subs = c.get("subcategories") or []
+        groups[str(c.get("id"))] = [str(s.get("id")) for s in subs if isinstance(s, dict) and s.get("id")]
+    partner_ids = [str(p.get("id")) for p in partners if isinstance(p, dict) and p.get("id")]
+    return cat_ids, partner_ids, groups
 
 
 def iso_date(value: object) -> str | None:
@@ -140,10 +147,12 @@ def order_product(product: dict) -> dict:
 # 검증
 # --------------------------------------------------------------------------- #
 
-def validate_product(product: object, categories: list[str], partners: list[str]) -> tuple[list[str], list[str]]:
+def validate_product(product: object, categories: list[str], partners: list[str],
+                     groups: dict[str, list[str]] | None = None) -> tuple[list[str], list[str]]:
     """상품 1개를 검사한다. (오류 목록, 경고 목록) 반환."""
     errors: list[str] = []
     warnings: list[str] = []
+    groups = groups or {}
 
     if not isinstance(product, dict):
         return ["상품 항목이 객체가 아닙니다."], warnings
@@ -162,6 +171,14 @@ def validate_product(product: object, categories: list[str], partners: list[str]
     category = product.get("category")
     if isinstance(category, str) and category and categories and category not in categories:
         errors.append(f"{label}: 알 수 없는 category '{category}' (가능: {', '.join(categories)})")
+
+    group = product.get("group")
+    if isinstance(category, str) and category in categories and groups:
+        allowed_groups = groups.get(category, [])
+        if isinstance(group, str) and group and group not in allowed_groups:
+            errors.append(f"{label}: 알 수 없는 group '{group}' (category '{category}' 가능: {', '.join(allowed_groups)})")
+        elif allowed_groups and not (isinstance(group, str) and group):
+            errors.append(f"{label}: group(소분류)이 비어 있습니다 (category '{category}' 가능: {', '.join(allowed_groups)})")
 
     partner = product.get("partner")
     if isinstance(partner, str) and partner and partners and partner not in partners:
@@ -300,7 +317,8 @@ def validate_history(product: dict, label: str, errors: list[str]) -> list[dict]
     return clean
 
 
-def validate_all(products: list, categories: list[str], partners: list[str], check_duplicates: bool = True) -> tuple[list[str], list[str]]:
+def validate_all(products: list, categories: list[str], partners: list[str], check_duplicates: bool = True,
+                 groups: dict[str, list[str]] | None = None) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -308,7 +326,7 @@ def validate_all(products: list, categories: list[str], partners: list[str], che
     seen_names: dict[str, str] = {}
 
     for idx, product in enumerate(products):
-        p_errors, p_warnings = validate_product(product, categories, partners)
+        p_errors, p_warnings = validate_product(product, categories, partners, groups)
         prefix = f"[{idx + 1}번째] "
         errors.extend(prefix + e for e in p_errors)
         warnings.extend(prefix + w for w in p_warnings)
@@ -341,10 +359,10 @@ def cmd_validate(args: argparse.Namespace) -> int:
     data = load_json(args.data)
     config = load_json(args.config)
     products, _ = as_product_list(data)
-    categories, partners = config_ids(config)
+    categories, partners, groups = config_ids(config)
 
     print(f"검증 대상: {args.data} (상품 {len(products)}개)")
-    errors, warnings = validate_all(products, categories, partners)
+    errors, warnings = validate_all(products, categories, partners, groups=groups)
 
     for w in warnings:
         print(f"[WARN] {w}")
@@ -371,7 +389,7 @@ def cmd_list(args: argparse.Namespace) -> int:
         ps_label = {"sample": "예시", "verified": "실측"}.get(ps, ps)
         hist = p.get("price_history") if isinstance(p.get("price_history"), list) else []
         track = f"{len(hist)}건/{p.get('price_trend', 'none')}/기준일 {p.get('checked_at') or '미확인'}"
-        print(f"- {p.get('id')} | {p.get('category')} | {p.get('partner')} | {stage} | {price} ({ps_label}) | {track} | {p.get('name')}")
+        print(f"- {p.get('id')} | {p.get('category')}/{p.get('group')} | {p.get('partner')} | {stage} | {price} ({ps_label}) | {track} | {p.get('name')}")
     return 0
 
 
@@ -401,12 +419,15 @@ def cmd_add(args: argparse.Namespace) -> int:
     data = load_json(args.data)
     config = load_json(args.config)
     products, _ = as_product_list(data)
-    categories, partners = config_ids(config)
+    categories, partners, groups = config_ids(config)
 
     if args.category not in categories:
         raise CliError(f"알 수 없는 category '{args.category}' (가능: {', '.join(categories)})")
     if args.partner not in partners:
         raise CliError(f"알 수 없는 partner '{args.partner}' (가능: {', '.join(partners)})")
+    allowed_groups = groups.get(args.category, [])
+    if args.group not in allowed_groups:
+        raise CliError(f"알 수 없는 group '{args.group}' (category '{args.category}' 가능: {', '.join(allowed_groups)})")
 
     if args.status == "draft":
         default_price_status = "sample"
@@ -417,6 +438,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     product = {
         "id": args.id or next_product_id(products, args.category),
         "category": args.category,
+        "group": args.group,
         "name": args.name.strip(),
         "partner": args.partner,
         "reason": args.reason.strip(),
@@ -437,9 +459,9 @@ def cmd_add(args: argparse.Namespace) -> int:
     product = {k: v for k, v in product.items() if not (k in ("price", "icon") and v is None)}
 
     candidate_list = products + [product]
-    errors, warnings = validate_all(candidate_list, categories, partners)
+    errors, warnings = validate_all(candidate_list, categories, partners, groups=groups)
     # 기존 상품에서 새로 생긴 경고만 출력
-    existing_warnings, _ = validate_all(products, categories, partners)
+    existing_warnings, _ = validate_all(products, categories, partners, groups=groups)
     new_warnings = [w for w in warnings if w not in existing_warnings]
 
     if errors:
@@ -467,7 +489,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     price_text = f"{ordered['price']:,}원" if "price" in ordered else "가격 미정"
     for w in new_warnings:
         print(f"[WARN] {w}")
-    print(f"[추가] {ordered['id']} | {ordered['category']} | {ordered['partner']} | {ordered['status']} | {price_text} | {ordered['name']}")
+    print(f"[추가] {ordered['id']} | {ordered['category']}/{ordered['group']} | {ordered['partner']} | {ordered['status']} | {price_text} | {ordered['name']}")
     print(f"저장 완료: {args.data} (총 {len(products)}개)")
     if ordered["status"] == "draft":
         print(f"승인 후 활성화: python3 scripts/add_product.py activate {ordered['id']} --url \"https://...\"")
@@ -478,7 +500,7 @@ def cmd_activate(args: argparse.Namespace) -> int:
     data = load_json(args.data)
     config = load_json(args.config)
     products, _ = as_product_list(data)
-    categories, partners = config_ids(config)
+    categories, partners, groups = config_ids(config)
 
     target = None
     for p in products:
@@ -492,7 +514,7 @@ def cmd_activate(args: argparse.Namespace) -> int:
     target["url"] = args.url.strip()
     target["status"] = "active"
 
-    errors, warnings = validate_all(products, categories, partners)
+    errors, warnings = validate_all(products, categories, partners, groups=groups)
     if errors:
         for e in errors:
             print(f"[ERROR] {e}")
@@ -518,7 +540,7 @@ def cmd_record_price(args: argparse.Namespace) -> int:
     data = load_json(args.data)
     config = load_json(args.config)
     products, _ = as_product_list(data)
-    categories, partners = config_ids(config)
+    categories, partners, groups = config_ids(config)
 
     target = None
     for p in products:
@@ -572,7 +594,7 @@ def cmd_record_price(args: argparse.Namespace) -> int:
             products[i] = order_product(target)
             break
 
-    errors, warnings = validate_all(products, categories, partners)
+    errors, warnings = validate_all(products, categories, partners, groups=groups)
     if errors:
         for e in errors:
             print(f"[ERROR] {e}")
@@ -626,7 +648,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.set_defaults(func=cmd_list)
 
     p_add = sub.add_parser("add", parents=[common], help="새 상품 추가")
-    p_add.add_argument("--category", required=True, help="카테고리 id (config.json categories: saving=생활비, essentials=생필품, travel=여행 준비물)")
+    p_add.add_argument("--category", required=True, help="카테고리 id (config.json categories 2탭: essentials=생필품, travel=여행 준비물)")
+    p_add.add_argument("--group", required=True, help="소분류 id (config.json categories[].subcategories — 예: bath-laundry, kitchen-food, home-goods, packing, power, convenience)")
     p_add.add_argument("--name", required=True, help="상품명")
     p_add.add_argument("--partner", required=True, help="제휴사 id (config.json partners)")
     p_add.add_argument("--reason", required=True, help="카드에 보이는 한 줄 스펙·기준 요약 (공백 포함 16자 이내 권장)")
@@ -638,7 +661,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--icon", default="", help="assets/icons 의 아이콘 이름 (예: roll, bottle)")
     p_add.add_argument("--status", choices=VALID_STATUS, default="draft", help="draft(기본) 또는 active")
     p_add.add_argument("--url", default="", help="제휴 링크 (status=active면 필수)")
-    p_add.add_argument("--id", default="", help="직접 지정할 id (생략 시 자동: 카테고리id-번호, 예: saving-001 / essentials-001 / travel-009)")
+    p_add.add_argument("--id", default="", help="직접 지정할 id (생략 시 자동: 카테고리id-번호, 예: essentials-001 / travel-009)")
     p_add.add_argument("--added-at", default="", help="추가일 YYYY-MM-DD (기본: 오늘)")
     p_add.set_defaults(func=cmd_add)
 

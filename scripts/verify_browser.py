@@ -6,15 +6,16 @@
   python3 work/select-hub/scripts/verify_browser.py http://127.0.0.1:8765
 
 검증:
-  · 모바일 390×844 첫 화면: 인앱 안내 1줄 → 헤더 → 공정위 슬림 띠(헤더 직하, 3사 명시·확정형) → 카테고리 필 → 툴바 → 가격 안내 → 기본 컴팩트 리스트(상품 4개 이상 완전 노출·60px 썸네일) → 툴바 보기 토글로 카드(2열)·리스트 전환 확인
+  · 모바일 390×844 첫 화면: 인앱 안내 1줄 → 헤더 → 공정위 슬림 띠(헤더 직하, 3사 명시·확정형) → 카테고리 필(2탭) → 소분류 칩 → 툴바 → 가격 안내 → 기본 컴팩트 리스트(첫 화면 상품 3개 이상 완전 노출·60px 썸네일·소분류 섹션) → 툴바 보기 토글로 카드(2열)·리스트 전환 확인
   · 빈 배너 슬롯(mode: empty) 미렌더링, 카드 1행(2장) 이상 완전 노출 + 2행 상단 노출(bounding box 실측)
   · draft 샘플: '예시·제휴 승인 전' 배지 · '기준일 미확인' · 빈 그래프(SVG)만 표시, 데이터 스파크라인·가격 이력 없음, 최저가/후기성 문구 0건
-  · 카드 한 줄 스펙 문구: 공백 포함 16자 이내 · 말줄임/잘림 없음(3탭 전수: 생활비 4 · 생필품 9 · 여행 준비물 8)
+  · 카드 한 줄 스펙 문구: 공백 포함 16자 이내 · 말줄임/잘림 없음(2탭 전수: 생필품 13 · 여행 준비물 8)
   · 가격 스파크라인 fixture(응답 가로채기, 하락·상승·유지·이력 1건·이력 6건): 점(circle)+선(polyline)+면적(polygon)·마지막 점 강조·변동 배지·기준일·하단 X축 날짜+요일 라벨(요일 정확·겹침 0) · 가격 이력 확장(details)의 목록과 확장 그래프에는 전체 날짜+요일 표시 · 종료 후 실제 products.json은 draft 그대로
   · 시간대 America/Los_Angeles에서도 요일 라벨 동일(UTC 밀림 방지) — 데스크톱 1280×800 그래프 fixture
   · 카드/상단/푸터 가격·재고 기준 안내 문구
-  · 3탭 분리: 상부 탭 생활비(saving) · 생필품(essentials) · 여행 준비물(travel)을 각각 눌러 그 카테고리 상품만 표시(개수·id·상품명·카테고리 힌트 일치) · 390px 한 줄 노출
-  · 탭 전환, 검색, 제휴사 필터, 정렬, 더 보기(12개씩, fixture), 빈 결과·초기화, 딥링크, 인앱 바 닫기(localStorage)
+  · 2탭 분리: 상부 탭 생필품(essentials) · 여행 준비물(travel)을 각각 눌러 그 카테고리 상품만 표시(개수·id·상품명·카테고리 힌트 일치) · 390px 한 줄 노출 · `생활비`(saving) 탭 없음
+  · 소분류 목록화: 기본 최신순에서는 탭 안 상품이 소분류(group) 섹션 헤더(예: 욕실·세탁 6) 아래로 묶여 표시되고 섹션 순서·개수·소속 상품이 데이터와 일치 · 섹션 헤더는 자기 섹션 상품 위에만 표시(겹침 0) · 소분류 칩(전체+각 소분류)을 누르면 해당 소분류로 좁힘 · 검색·제휴사 필터 시 매칭 섹션만 남고 빈 섹션 숨김 · 가격순 정렬은 소분류 구분 없이 전체 가격순(평면 목록) · 딥링크 ?group=
+  · 탭 전환, 검색, 제휴사 필터, 정렬, 더 보기(24개씩, fixture), 빈 결과·초기화, 딥링크, 인앱 바 닫기(localStorage)
   · active 상품 카드(링크·sponsored·준비중 배지 없음), active 배너 렌더링 분기
   · 하단 3사 상세 공정위 문구·푸터
   · 데스크톱 1280×800: 중앙 max-width 1120px, 4열 그리드, 첫 화면 카드 노출
@@ -55,7 +56,7 @@ def overlapping_pairs(labels, tol: float = 0.5):
 ROOT = Path(__file__).resolve().parent.parent
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765").rstrip("/")
 
-# 3탭(saving=생활비 · essentials=생필품 · travel=여행 준비물) 기준값은 실제 데이터 파일에서 읽는다.
+# 2탭(essentials=생필품 · travel=여행 준비물) + 소분류(subcategories/group) 기준값은 실제 데이터 파일에서 읽는다.
 CONFIG = json.loads((ROOT / "data" / "config.json").read_text(encoding="utf-8"))
 PRODUCTS = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))["products"]
 CATS = CONFIG["categories"]
@@ -63,6 +64,31 @@ CAT_IDS = [c["id"] for c in CATS]
 CAT_LABEL = {c["id"]: c["label"] for c in CATS}
 CAT_PRODUCT_IDS = {c["id"]: [p["id"] for p in PRODUCTS if p.get("category") == c["id"]] for c in CATS}
 CAT_PRODUCT_NAMES = {c["id"]: [p["name"] for p in PRODUCTS if p.get("category") == c["id"]] for c in CATS}
+SUBS = {c["id"]: [s["id"] for s in c.get("subcategories", [])] for c in CATS}
+SUB_LABEL = {c["id"]: {s["id"]: s["label"] for s in c.get("subcategories", [])} for c in CATS}
+
+
+def group_ids(cid: str, gid: str) -> list[str]:
+    return [p["id"] for p in PRODUCTS if p.get("category") == cid and p.get("group") == gid]
+
+
+def grouped_ids(cid: str) -> list[str]:
+    """최신순 그룹 보기에서 기대되는 카드 순서(소분류 설정 순서 × 상품 파일 순서)."""
+    out: list[str] = []
+    for gid in SUBS[cid]:
+        out.extend(group_ids(cid, gid))
+    return out
+
+
+def grouped_names(cid: str) -> list[str]:
+    by_id = {p["id"]: p["name"] for p in PRODUCTS}
+    return [by_id[pid] for pid in grouped_ids(cid)]
+
+
+GROUP_EXPECT = {
+    cid: [(gid, SUB_LABEL[cid][gid], len(group_ids(cid, gid))) for gid in SUBS[cid]]
+    for cid in CAT_IDS
+}
 FIRST = next(p for p in PRODUCTS if p.get("category") == CAT_IDS[0])
 FIRST_PARTNER_LABEL = next((x["label"] for x in CONFIG["partners"] if x["id"] == FIRST.get("partner")), str(FIRST.get("partner")))
 
@@ -253,10 +279,90 @@ def card_state(page):
             gridHidden: document.getElementById('grid').hidden,
             activeTab: (document.querySelector('.tab[aria-selected="true"]') || {}).dataset?.category || null,
             activeChip: (document.querySelector('.chip[aria-pressed="true"]') || {}).dataset?.partner || null,
+            activeGroup: (document.querySelector('#subtabs .subchip[aria-pressed="true"]') || {}).dataset?.group || null,
             sortValue: document.getElementById('sort').value,
           };
         }"""
     )
+
+
+def body_text_all(page) -> str:
+    return page.locator("body").inner_text()
+
+
+def groups_info(page):
+    return page.evaluate(
+        """() => {
+          const grid = document.getElementById('grid');
+          const sections = [...grid.querySelectorAll('.group')].map(sec => {
+            const head = sec.querySelector('.group-head');
+            const hr = head ? head.getBoundingClientRect() : null;
+            const cards = [...sec.querySelectorAll('.card')];
+            const rects = cards.map(c => c.getBoundingClientRect());
+            return {
+              group: sec.dataset.group,
+              title: head && head.querySelector('.group-title') ? head.querySelector('.group-title').textContent : '',
+              count: head && head.querySelector('.group-count') ? parseInt(head.querySelector('.group-count').textContent, 10) : 0,
+              ids: cards.map(c => c.dataset.id),
+              headTop: hr ? +hr.top.toFixed(1) : null,
+              headBottom: hr ? +hr.bottom.toFixed(1) : null,
+              firstCardTop: rects.length ? +rects[0].top.toFixed(1) : null,
+              lastCardBottom: rects.length ? +rects[rects.length - 1].bottom.toFixed(1) : null,
+            };
+          });
+          return {
+            grouped: grid.classList.contains('is-grouped'),
+            headCount: grid.querySelectorAll('.group-head').length,
+            sectionCount: sections.length,
+            sections,
+          };
+        }"""
+    )
+
+
+def subtab_info(page):
+    return page.evaluate(
+        """() => {
+          const nav = document.getElementById('subtabs');
+          return {
+            hidden: !!nav.hidden,
+            items: [...nav.querySelectorAll('.subchip')].map(s => {
+              const r = s.getBoundingClientRect();
+              return {
+                group: s.dataset.group,
+                label: s.textContent.trim(),
+                name: s.childNodes.length ? s.childNodes[0].textContent.trim() : '',
+                count: parseInt((s.querySelector('.subchip-count') || {}).textContent || '0', 10),
+                pressed: s.getAttribute('aria-pressed') === 'true',
+                rect: { left: +r.left.toFixed(1), right: +r.right.toFixed(1), top: +r.top.toFixed(1), width: +r.width.toFixed(1) },
+              };
+            }),
+          };
+        }"""
+    )
+
+
+def check_grouped(page, cid: str, where: str, expected_ids=None):
+    """현재 화면이 cid 탭의 소분류 섹션 목록화와 정확히 일치하는지 검사한다."""
+    gi = groups_info(page)
+    expected = GROUP_EXPECT[cid]
+    got = [(s["group"], s["title"], s["count"]) for s in gi["sections"]]
+    ids_ok = all(s["ids"] == group_ids(cid, s["group"]) for s in gi["sections"])
+    order_ok = all(
+        s["headBottom"] is not None and s["firstCardTop"] is not None and s["headBottom"] <= s["firstCardTop"] + 0.5
+        for s in gi["sections"]
+    )
+    stacked = all(
+        gi["sections"][i]["lastCardBottom"] <= gi["sections"][i + 1]["headTop"] + 0.5
+        for i in range(len(gi["sections"]) - 1)
+    )
+    flat_ids = [pid for s in gi["sections"] for pid in s["ids"]]
+    want_ids = grouped_ids(cid) if expected_ids is None else expected_ids
+    check(f"{where}: 소분류 섹션 목록화 = {len(expected)}개 섹션 {[(l, n) for _, l, n in expected]} · 섹션별 소속·순서 일치 · 헤더가 섹션 상품 위·섹션 간 겹침 0",
+          gi["grouped"] and gi["sectionCount"] == len(expected) and got == expected and ids_ok
+          and order_ok and stacked and flat_ids == want_ids and sum(s["count"] for s in gi["sections"]) == len(want_ids),
+          f"grouped={gi['grouped']} / {[(s['title'], s['count']) for s in gi['sections']]} / ids={flat_ids[:4]}… / 헤더-카드 간격 {order_ok} / 섹션 누적 {stacked}")
+    return gi
 
 
 def tab_info(page):
@@ -312,6 +418,7 @@ def layout_metrics(page):
             bannerHidden: q('#banner').hidden, bannerHtml: q('#banner').innerHTML, bannerH: q('#banner').offsetHeight,
             notice: rect(notice), noticeHidden: notice ? notice.hidden : true, noticeText: notice ? notice.textContent.trim() : '',
             tabsWrap: rect(q('#tabs-wrap')), tabRadius: getComputedStyle(q('.tab')).borderRadius,
+            subtabs: rect(q('#subtabs')),
             toolbar: rect(q('#toolbar')), meta: rect(q('.toolbar-meta')), grid: rect(q('#grid')),
             cards,
             visibleCards: cards.filter(c => c.top >= 0 && c.bottom <= vh),
@@ -357,22 +464,37 @@ def run():
         page.wait_for_selector("#grid .card")
 
         s0 = card_state(page)
-        check("모바일 초기 렌더: 첫 탭 '생활비'(saving) 선택", s0["activeTab"] == "saving" and s0["activeTab"] == CAT_IDS[0], str(s0["activeTab"]))
+        check("모바일 초기 렌더: 첫 탭 '생필품'(essentials) 선택", s0["activeTab"] == "essentials" and s0["activeTab"] == CAT_IDS[0], str(s0["activeTab"]))
         tabs0 = tab_info(page)
-        check("3탭 분리 UI: 상부 카테고리 필 = [생활비 4 · 생필품 9 · 여행 준비물 8] · 라벨 일치 · 한 줄 · 390px 가로 넘침 없음",
-              [t["label"] for t in tabs0] == [CAT_LABEL[c] for c in CAT_IDS] == ["생활비", "생필품", "여행 준비물"]
-              and [t["count"] for t in tabs0] == [len(CAT_PRODUCT_IDS[c]) for c in CAT_IDS] == [4, 9, 8]
-              and [t["selected"] for t in tabs0] == [True, False, False]
+        check("2탭 분리 UI: 상부 카테고리 필 = [생필품 13 · 여행 준비물 8] · 3탭(생활비) 없음 · 한 줄 · 390px 가로 넘침 없음",
+              [t["label"] for t in tabs0] == [CAT_LABEL[c] for c in CAT_IDS] == ["생필품", "여행 준비물"]
+              and [t["count"] for t in tabs0] == [len(CAT_PRODUCT_IDS[c]) for c in CAT_IDS] == [13, 8]
+              and [t["selected"] for t in tabs0] == [True, False]
               and len({round(t["rect"]["top"]) for t in tabs0}) == 1
-              and all(0 <= t["rect"]["left"] and t["rect"]["right"] <= 390 for t in tabs0),
+              and all(0 <= t["rect"]["left"] and t["rect"]["right"] <= 390 for t in tabs0)
+              and "saving" not in CAT_IDS and "생활비" not in body_text_all(page),
               "; ".join(f"{t['label']} {t['count']}개 [{t['rect']['left']}~{t['rect']['right']}]" for t in tabs0))
-        check("모바일 초기 카드: 생활비 탭 상품 4개만 · 더 보기 숨김(12개 미만)",
-              s0["count"] == len(CAT_PRODUCT_IDS["saving"]) == 4 and s0["ids"] == CAT_PRODUCT_IDS["saving"]
-              and s0["names"] == CAT_PRODUCT_NAMES["saving"] and s0["moreHidden"]
-              and s0["countText"].strip() == "총 4개 상품",
+        check("모바일 초기 카드: 생필품 탭 상품 13개 전부 · 더 보기 숨김(페이지 크기 24 이상) · 표시 문구에 '생활비' 없음",
+              s0["count"] == len(CAT_PRODUCT_IDS["essentials"]) == 13 and s0["ids"] == grouped_ids("essentials")
+              and s0["names"] == grouped_names("essentials") and s0["moreHidden"]
+              and s0["countText"].strip() == "총 13개 상품"
+              and "생활비" not in body_text_all(page),
               f"카드 {s0['count']}개 / ids={s0['ids']} / {s0['countText']}")
-        check("제휴사 필터 초기값 전체", s0["activeChip"] == "all", str(s0["activeChip"]))
-        check("정렬 초기값 최신순", s0["sortValue"] == "latest", s0["sortValue"])
+        check("제휴사 필터 초기값 전체 · 기본 정렬 최신순 · 소분류 칩 초기 선택 '전체'",
+              s0["activeChip"] == "all" and s0["sortValue"] == "latest" and s0["activeGroup"] == "all",
+              f"chip={s0['activeChip']} / sort={s0['sortValue']} / group={s0['activeGroup']}")
+
+        # --- 소분류 목록화: 생필품 탭 = 욕실·세탁 6 · 주방·식료품 5 · 생활 잡화 2 ---
+        check_grouped(page, "essentials", "생필품 탭(기본 최신순)")
+        st0 = subtab_info(page)
+        want_sub0 = [("all", "전체", 13)] + [(g, l, n) for g, l, n in GROUP_EXPECT["essentials"]]
+        got_sub0 = [(s["group"], s["name"], s["count"]) for s in st0["items"]]
+        check("소분류 칩(생필품): [전체 13 · 욕실·세탁 6 · 주방·식료품 5 · 생활 잡화 2] · 탭 바로 아래 한 줄 · 390px 가로 넘침 없음 · '전체'만 눌림",
+              (not st0["hidden"]) and got_sub0 == want_sub0
+              and [s["pressed"] for s in st0["items"]] == [True, False, False, False]
+              and len({round(s["rect"]["top"]) for s in st0["items"]}) == 1
+              and all(0 <= s["rect"]["left"] and s["rect"]["right"] <= 390 for s in st0["items"]),
+              "; ".join(f"{s['label']} pressed={s['pressed']} [{s['rect']['left']}~{s['rect']['right']}]" for s in st0["items"]))
 
         # --- 기본 보기: 컴팩트 리스트(list) ---
         lv = view_state(page)
@@ -380,8 +502,8 @@ def run():
               lv["isList"] and lv["dataView"] == "list" and lv["cols"] == 1
               and lv["listPressed"] == "true" and lv["gridPressed"] == "false",
               f"isList={lv['isList']} / data-view={lv['dataView']} / cols={lv['cols']} / list={lv['listPressed']} grid={lv['gridPressed']}")
-        check("모바일 리스트 첫 화면(390×844): 생활비 4개 전부 완전 노출 · 작은 정사각 썸네일 56~64px · 가로 넘침 없음 · '준비중' 태그",
-              lv["visibleCount"] == 4 and 56 <= lv["thumbW"] <= 64 and abs(lv["thumbW"] - lv["thumbH"]) <= 1
+        check("모바일 리스트 첫 화면(390×844): 생필품 목록 3개 이상 완전 노출 · 작은 정사각 썸네일 56~64px · 가로 넘침 없음 · '준비중' 태그 · 섹션 헤더 노출",
+              lv["visibleCount"] >= 3 and 56 <= lv["thumbW"] <= 64 and abs(lv["thumbW"] - lv["thumbH"]) <= 1
               and lv["scrollW"] <= 390 and lv["rowStatusShown"] and lv["rowStatusText"] == "준비중"
               and lv["kickerShown"] is False and lv["nameClipped"] is False,
               f"완전 노출 {lv['visibleCount']}개(첫 행 {lv['firstTop']}~{lv['firstBottom']}, 높이 {lv['firstHeight']}px) / 썸네일 {lv['thumbW']}×{lv['thumbH']} / ids={lv['visibleIds'][:6]} / scrollW={lv['scrollW']}")
@@ -422,7 +544,7 @@ def run():
         check("헤더 1줄: VIALIS SELECT + 부제목(h1) + 협업 문의(mailto) · 높이 40~56px",
               "VIALIS SELECT" in page.locator("#brand-name").inner_text().upper()
               and page.locator("#brand-subtitle").inner_text() == CONFIG["brand"]["subtitle"]
-              and page.locator("#brand-subtitle").inner_text() == "생활비·생필품·여행 준비물"
+              and page.locator("#brand-subtitle").inner_text() == "생필품·여행 준비물"
               and "vialis.lab@gmail.com" in (page.locator("#mail-top").get_attribute("href") or "")
               and "협업" in page.locator("#mail-top").inner_text()
               and 40 <= m["masthead"]["height"] <= 56
@@ -440,11 +562,11 @@ def run():
               and "받을 수 있음" not in strip_text and "수수료를 받을 수" not in strip_text
               and "큐레이터" in strip_text,
               strip_text)
-        check("상단 띠 → 카테고리 필 → 툴바 → 가격 안내 → 그리드 순서",
-              m["strip"]["bottom"] <= m["tabsWrap"]["top"] + 0.5 <= m["toolbar"]["top"] + 0.5
+        check("상단 띠 → 카테고리 필 → 소분류 칩 → 툴바 → 가격 안내 → 그리드 순서",
+              m["strip"]["bottom"] <= m["tabsWrap"]["top"] + 0.5 <= m["subtabs"]["top"] + 0.5 <= m["toolbar"]["top"] + 0.5
               and m["toolbar"]["bottom"] <= m["notice"]["top"] + 0.5
               and m["notice"]["bottom"] <= m["grid"]["top"] + 0.5,
-              f"strip {m['strip']['bottom']} ≤ tabs {m['tabsWrap']['top']} / toolbar {m['toolbar']['bottom']} ≤ notice {m['notice']['top']} ≤ grid {m['grid']['top']}")
+              f"strip {m['strip']['bottom']} ≤ tabs {m['tabsWrap']['top']} ≤ subtabs {m['subtabs']['top']} ≤ toolbar {m['toolbar']['top']} / toolbar {m['toolbar']['bottom']} ≤ notice {m['notice']['top']} ≤ grid {m['grid']['top']}")
 
         # --- 빈 배너 슬롯 숨김 ---
         body_text = page.locator("body").inner_text()
@@ -486,7 +608,7 @@ def run():
               and fc["status"] == "준비중" and fc["statusPos"]["dxRight"] <= 14 and fc["statusPos"]["dyTop"] <= 14,
               f"썸네일 비율 {fc['thumbRatio']} (4:5=1.25) / 배지 '{fc['badge']}' 좌 {fc['badgePos']['dxLeft']}·상 {fc['badgePos']['dyTop']} / 상태 '{fc['status']}' 우여백 {fc['statusPos']['dxRight']}·상 {fc['statusPos']['dyTop']}")
         check("카드 정보 순서: 카테고리 힌트 → 상품명 → 가격+변동 배지 → 스펙 문구 → 스파크라인+기준일",
-              fc["kicker"] == CAT_LABEL["saving"] and fc["name"] == FIRST["name"] and fc["price"] == f"{FIRST['price']:,}원"
+              fc["kicker"] == CAT_LABEL["essentials"] and fc["name"] == FIRST["name"] and fc["price"] == f"{FIRST['price']:,}원"
               and fc["reason"] == FIRST["reason"] and fc["trend"] == "예시·제휴 승인 전" and fc["caption"] == "기준일 미확인"
               and 13 <= float(fc["nameFont"].replace("px", "")) <= 14 and int(fc["nameWeight"]) == 500
               and 14 <= float(fc["priceFont"].replace("px", "")) <= 15 and int(fc["priceWeight"]) == 700,
@@ -526,7 +648,7 @@ def run():
                   not name_clipped,
                   f"잘림 {name_clipped or '없음'} / 최대 높이 {max(c['nameHeight'] for c in card_list)}px")
 
-        text_checks(cards, "생활비 탭")
+        text_checks(cards, "생필품 탭")
 
         # 스크린샷 (카드 보기 전체) → 리스트로 복귀해 이후 기능 검증
         page.mouse.move(2, 2)
@@ -539,8 +661,8 @@ def run():
               and "view=grid" not in page.url and 56 <= bl["thumbW"] <= 64,
               f"isList={bl['isList']} / thumb {bl['thumbW']}×{bl['thumbH']} / url={page.url}")
 
-        # --- 3탭 분리: 상부 탭(생활비·생필품·여행 준비물)을 각각 눌러 그 탭 상품만 따로 표시되는지 ---
-        for cid in ["essentials", "travel", "saving"]:
+        # --- 2탭 분리 + 소분류 목록화: 상부 탭(생필품·여행 준비물)을 각각 눌러 그 탭 상품만 따로 표시되는지 ---
+        for cid in ["travel", "essentials"]:
             page.click(f'.tab[data-category="{cid}"]')
             page.wait_for_timeout(220)
             st = card_state(page)
@@ -550,13 +672,23 @@ def run():
             leaked = [c["id"] for c in tc if c["id"] not in CAT_PRODUCT_IDS[cid]]
             check(f"탭 '{CAT_LABEL[cid]}' 클릭 → '{CAT_LABEL[cid]}' 상품만 {len(CAT_PRODUCT_IDS[cid])}개 표시 (다른 탭 상품 {others}개는 0)",
                   st["activeTab"] == cid and st["count"] == len(CAT_PRODUCT_IDS[cid]) == len(tc)
-                  and st["ids"] == CAT_PRODUCT_IDS[cid] and st["names"] == CAT_PRODUCT_NAMES[cid]
+                  and st["ids"] == grouped_ids(cid) and st["names"] == grouped_names(cid)
                   and not leaked and st["moreHidden"] and not st["gridHidden"]
                   and all(c["kicker"] == CAT_LABEL[cid] for c in tc)
                   and [t["selected"] for t in tabs_now] == [t["id"] == cid for t in tabs_now]
-                  and st["countText"].strip() == f"총 {len(CAT_PRODUCT_IDS[cid])}개 상품",
+                  and st["countText"].strip() == f"총 {len(CAT_PRODUCT_IDS[cid])}개 상품"
+                  and st["activeGroup"] == "all",
                   f"{st['countText']} / ids={st['ids']} / 선택 탭={st['activeTab']} / 다른 탭 혼입={leaked or '없음'}")
             text_checks(tc, f"{CAT_LABEL[cid]} 탭")
+            check_grouped(page, cid, f"탭 '{CAT_LABEL[cid]}' 목록화")
+            sti = subtab_info(page)
+            want_sub = [("all", "전체", len(CAT_PRODUCT_IDS[cid]))] + [(g, l, n) for g, l, n in GROUP_EXPECT[cid]]
+            check(f"탭 '{CAT_LABEL[cid]}' 소분류 칩 = {[l for _, l, _ in want_sub]} · 탭 전환 시 '전체' 기본 · 한 줄 · 390px 안",
+                  [(s["group"], s["name"], s["count"]) for s in sti["items"]] == want_sub
+                  and [s["pressed"] for s in sti["items"]] == [True] + [False] * len(GROUP_EXPECT[cid])
+                  and len({round(s["rect"]["top"]) for s in sti["items"]}) == 1
+                  and all(0 <= s["rect"]["left"] and s["rect"]["right"] <= 390 for s in sti["items"]),
+                  "; ".join(f"{s['label']} pressed={s['pressed']}" for s in sti["items"]))
 
         # --- 탭 전환: 여행 준비물 (검색·필터 기준 탭) ---
         page.click('.tab[data-category="travel"]')
@@ -575,34 +707,67 @@ def run():
         page.wait_for_timeout(250)
         page.screenshot(path=str(ROOT / "preview-mobile-travel.png"), full_page=True)
 
+        # --- 소분류 칩: 누르면 해당 소분류 목록으로 바로 좁힘 ---
+        page.click('#subtabs .subchip[data-group="power"]')
+        page.wait_for_timeout(220)
+        sc1 = card_state(page)
+        gc1 = groups_info(page)
+        check("소분류 칩 '전자·충전' 클릭: 전자·충전 2개만 · 섹션 1개(전자·충전 2) · 칩 눌림 · url group=power",
+              sc1["count"] == 2 and sc1["ids"] == group_ids("travel", "power") and sc1["activeGroup"] == "power"
+              and gc1["grouped"] and [s["group"] for s in gc1["sections"]] == ["power"]
+              and gc1["sections"][0]["count"] == 2 and "group=power" in page.url
+              and [s["pressed"] for s in subtab_info(page)["items"]] == [False, False, True, False],
+              f"{sc1['names']} / url={page.url}")
+        page.click('#subtabs .subchip[data-group="all"]')
+        page.wait_for_timeout(220)
+        sc2 = card_state(page)
+        check("소분류 칩 '전체' 클릭: 여행 준비물 8개·3섹션 복귀 · url group 제거",
+              sc2["count"] == 8 and sc2["activeGroup"] == "all" and groups_info(page)["sectionCount"] == 3 and "group=" not in page.url,
+              f"{sc2['countText']} / url={page.url}")
+
         # --- 검색 ---
         page.fill("#search", "어댑터")
         page.wait_for_timeout(350)
         s3 = card_state(page)
-        check("검색 '어댑터' (여행 탭): 1개 '만능 여행용 변환 어댑터'", s3["count"] == 1 and "어댑터" in s3["names"][0], f"{s3['names']} / {s3['countText']}")
+        g3 = groups_info(page)
+        check("검색 '어댑터' (여행 탭): 1개 '만능 여행용 변환 어댑터' · 매칭 섹션(전자·충전)만 남고 빈 섹션 숨김",
+              s3["count"] == 1 and "어댑터" in s3["names"][0]
+              and [s["group"] for s in g3["sections"]] == ["power"] and g3["sections"][0]["ids"] == ["travel-003"],
+              f"{s3['names']} / 섹션 {[(s['title'], s['count']) for s in g3['sections']]} / {s3['countText']}")
         page.click("#search-clear")
         page.wait_for_timeout(200)
         s3b = card_state(page)
-        check("검색 지우기: 8개 복귀", s3b["count"] == 8 and page.locator("#search-clear").is_hidden(), s3b["countText"])
+        check("검색 지우기: 8개·3섹션 복귀", s3b["count"] == 8 and page.locator("#search-clear").is_hidden() and groups_info(page)["sectionCount"] == 3, s3b["countText"])
 
         # --- 제휴사 필터 (여행 탭: 쿠팡) ---
         page.click('.chip[data-partner="coupang"]')
         page.wait_for_timeout(200)
         s4 = card_state(page)
-        check("필터 '쿠팡' (여행 탭): 3개", s4["count"] == 3 and s4["activeChip"] == "coupang", f"{s4['names']}")
+        g4 = groups_info(page)
+        check("필터 '쿠팡' (여행 탭): 3개 · 매칭 섹션만(수납·패킹 1 + 전자·충전 2, 휴대·편의 숨김)",
+              s4["count"] == 3 and s4["activeChip"] == "coupang"
+              and [(s["group"], s["count"]) for s in g4["sections"]] == [("packing", 1), ("power", 2)]
+              and all(len(s["ids"]) == s["count"] and s["count"] > 0 for s in g4["sections"]),
+              f"{s4['names']} / 섹션 {[(s['title'], s['count']) for s in g4['sections']]}")
 
         # --- 정렬 ---
         page.select_option("#sort", "price_asc")
         page.wait_for_timeout(200)
         s5 = card_state(page)
-        check("정렬 낮은 가격순: 8,900원 압축팩이 첫 카드", s5["prices"][0] == "8,900원" and "압축팩" in s5["names"][0], f"{s5['names']} / {s5['prices']}")
+        g5s = groups_info(page)
+        check("정렬 낮은 가격순: 소분류 구분 없이 전체 가격순(평면 목록) · 8,900원 압축팩이 첫 카드",
+              s5["prices"][0] == "8,900원" and "압축팩" in s5["names"][0]
+              and (not g5s["grouped"]) and g5s["headCount"] == 0 and g5s["sectionCount"] == 0,
+              f"{s5['names']} / {s5['prices']} / grouped={g5s['grouped']}")
         page.select_option("#sort", "price_desc")
         page.wait_for_timeout(200)
         s6 = card_state(page)
-        check("정렬 높은 가격순: 24,900원 보조배터리가 첫 카드", s6["prices"][0] == "24,900원" and "보조배터리" in s6["names"][0], f"{s6['names']} / {s6['prices']}")
+        check("정렬 높은 가격순: 24,900원 보조배터리가 첫 카드 · 소분류 헤더 없음", s6["prices"][0] == "24,900원" and "보조배터리" in s6["names"][0] and groups_info(page)["headCount"] == 0, f"{s6['names']} / {s6['prices']}")
         page.select_option("#sort", "latest")
         page.click('.chip[data-partner="all"]')
         page.wait_for_timeout(200)
+        check("최신순 복귀 → 소분류 섹션 목록화 복원", groups_info(page)["grouped"] and groups_info(page)["sectionCount"] == 3,
+              str([(s["title"], s["count"]) for s in groups_info(page)["sections"]]))
 
         page.select_option("#sort", "price_desc")
         page.wait_for_timeout(200)
@@ -617,11 +782,17 @@ def run():
         page.fill("#search", "대용량")
         page.wait_for_timeout(350)
         s8 = card_state(page)
-        check("생필품 탭 검색 '대용량': 4개 (화장지·세탁세제·주방세제·섬유유연제)", s8["count"] == 4, f"{s8['count']}개: {s8['names']}")
+        g8 = groups_info(page)
+        check("생필품 탭 검색 '대용량': 6개 (화장지·세탁세제·섬유유연제·주방세제·멸균우유·지퍼백) · 매칭 섹션만(욕실·세탁 3 + 주방·식료품 3)",
+              s8["count"] == 6 and [(s["group"], s["count"]) for s in g8["sections"]] == [("bath-laundry", 3), ("kitchen-food", 3)],
+              f"{s8['count']}개: {s8['names']} / 섹션 {[(s['title'], s['count']) for s in g8['sections']]}")
         page.click('.chip[data-partner="coupang"]')
         page.wait_for_timeout(200)
         s9 = card_state(page)
-        check("검색+필터 조합('대용량'+쿠팡): 3개", s9["count"] == 3, f"{s9['names']}")
+        g9 = groups_info(page)
+        check("검색+필터 조합('대용량'+쿠팡): 4개 · 매칭 섹션만(욕실·세탁 3 + 주방·식료품 1: 지퍼백)",
+              s9["count"] == 4 and [(s["group"], s["count"]) for s in g9["sections"]] == [("bath-laundry", 3), ("kitchen-food", 1)],
+              f"{s9['names']} / 섹션 {[(s['title'], s['count']) for s in g9['sections']]}")
 
         # --- 빈 결과 → 초기화 ---
         page.fill("#search", "존재하지않는검색어xyz")
@@ -631,7 +802,10 @@ def run():
         page.click("#reset-filters")
         page.wait_for_timeout(250)
         s11 = card_state(page)
-        check("필터 초기화: 생필품 9개 복귀", s11["count"] == 9 and s11["activeChip"] == "all" and page.locator("#search").input_value() == "", s11["countText"])
+        check("필터 초기화: 생필품 13개·소분류 3섹션 복귀(소분류 칩도 전체)",
+              s11["count"] == 13 and s11["activeChip"] == "all" and s11["activeGroup"] == "all"
+              and page.locator("#search").input_value() == "" and groups_info(page)["sectionCount"] == 3,
+              s11["countText"])
 
         # --- 하단 3사 상세 공정위 문구·푸터 (스크린샷) ---
         page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
@@ -672,13 +846,35 @@ def run():
         s12 = card_state(page)
         check("딥링크 파라미터(?tab=travel&partner=naver&sort=price_asc) 복원", s12["activeTab"] == "travel" and s12["activeChip"] == "naver" and s12["sortValue"] == "price_asc", f"{s12['countText']} / {s12['names']}")
 
-        # 3탭 중 가운데 탭 딥링크 (?tab=essentials)
+        # 생필품 탭 딥링크 (?tab=essentials)
         page.goto(BASE + "/?tab=essentials", wait_until="networkidle")
         page.wait_for_selector("#grid .card")
         s12b = card_state(page)
-        check("딥링크 ?tab=essentials: 생필품 탭 9개만 · activeTab=essentials",
-              s12b["activeTab"] == "essentials" and s12b["count"] == 9 and s12b["ids"] == CAT_PRODUCT_IDS["essentials"],
+        check("딥링크 ?tab=essentials: 생필품 탭 13개·소분류 3섹션 · activeTab=essentials",
+              s12b["activeTab"] == "essentials" and s12b["count"] == 13 and s12b["ids"] == grouped_ids("essentials")
+              and groups_info(page)["sectionCount"] == 3,
               f"{s12b['countText']} / ids={s12b['ids'][:3]}…")
+
+        # 소분류 딥링크 (?tab=travel&group=packing)
+        page.goto(BASE + "/?tab=travel&group=packing", wait_until="networkidle")
+        page.wait_for_selector("#grid .card")
+        s12c = card_state(page)
+        g12c = groups_info(page)
+        check("딥링크 ?tab=travel&group=packing: 수납·패킹 3개만·섹션 1개·칩 '수납·패킹' 눌림",
+              s12c["activeTab"] == "travel" and s12c["activeGroup"] == "packing" and s12c["count"] == 3
+              and s12c["ids"] == group_ids("travel", "packing")
+              and [(s["group"], s["title"], s["count"]) for s in g12c["sections"]] == [("packing", "수납·패킹", 3)]
+              and [s["pressed"] for s in subtab_info(page)["items"]] == [False, True, False, False],
+              f"{s12c['names']} / group={s12c['activeGroup']} / url={page.url}")
+
+        # 다른 탭의 소분류 id는 무시하고 전체로 시작(방어)
+        page.goto(BASE + "/?tab=essentials&group=packing", wait_until="networkidle")
+        page.wait_for_selector("#grid .card")
+        s12d = card_state(page)
+        check("딥링크 ?tab=essentials&group=packing(다른 탭 전용 소분류): 무시되고 생필품 전체 13개·전체 칩으로 시작",
+              s12d["activeTab"] == "essentials" and s12d["count"] == 13 and s12d["activeGroup"] == "all"
+              and groups_info(page)["sectionCount"] == 3,
+              f"{s12d['countText']} / group={s12d['activeGroup']}")
 
         # --- 인앱 안내 닫기 → 새로고침 후에도 유지 ---
         page.goto(BASE + "/", wait_until="networkidle")
@@ -699,9 +895,9 @@ def run():
         def patch_products(route):
             resp = route.fetch()
             data = resp.json()
-            target = next(p for p in data["products"] if p.get("category") == "saving")
+            target = next(p for p in data["products"] if p.get("id") == "living-001")
             target["status"] = "active"
-            target["url"] = "https://example.com/affiliate/demo-saving-001"
+            target["url"] = "https://example.com/affiliate/demo-living-001"
             route.fulfill(status=200, content_type="application/json", body=json.dumps(data, ensure_ascii=False))
 
         page2.route("**/data/products.json", patch_products)
@@ -725,7 +921,7 @@ def run():
             }"""
         )
         check("active 상품: <a> 링크 · 새 창 · sponsored · '준비중' 배지 없음",
-              active_card["tag"] == "A" and active_card["href"] == "https://example.com/affiliate/demo-saving-001" and active_card["target"] == "_blank"
+              active_card["tag"] == "A" and active_card["href"] == "https://example.com/affiliate/demo-living-001" and active_card["target"] == "_blank"
               and "sponsored" in (active_card["rel"] or "") and "noopener" in (active_card["rel"] or "")
               and active_card["chip"] is False and active_card["draftClass"] is False,
               json.dumps(active_card, ensure_ascii=False))
@@ -747,9 +943,11 @@ def run():
             resp = route.fetch()
             data = resp.json()
             ps = data["products"]
-            # 가격 그래프 fixture 5장은 기본 탭(생활비)에서 보이도록 category를 saving으로 맞춘다(응답 가로채기 한정).
-            for prod in ps[:5]:
-                prod["category"] = "saving"
+            # 가격 그래프 fixture 5장(생필품 living-001~005)이 소분류 그룹 보기에서도 첫 5장으로 오도록
+            # 응답 가로채기 한정으로 모두 같은 소분류(bath-laundry)로 묶는다(뒤의 생필품은 kitchen-food로 보내 뒤로).
+            for i, prod in enumerate(ps):
+                if prod.get("category") == "essentials":
+                    prod["group"] = "bath-laundry" if i < 5 else "kitchen-food"
             ps[0].update({
                 "status": "active", "url": "https://example.com/affiliate/demo-living-001",
                 "price_status": "verified", "checked_at": "2026-12-31", "price": 17900, "price_trend": "down",
@@ -916,33 +1114,37 @@ def run():
         page5.screenshot(path=str(ROOT / "preview-price-demo-many.png"), full_page=False)
         ctx5.close()
 
-        # ================= 더 보기(페이지네이션) fixture — 생활비 14개 =================
+        # ================= 더 보기(페이지네이션) fixture — 생필품 28개(기존 13 + 임시 15) =================
         ctx7 = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
         page7 = ctx7.new_page()
         attach(page7, bucket)
 
-        def patch_many_saving(route):
+        def patch_many_essentials(route):
             resp = route.fetch()
             data = resp.json()
-            base = next(p for p in data["products"] if p.get("category") == "saving")
-            for i in range(10):
+            base = next(p for p in data["products"] if p.get("id") == "living-001")
+            for i in range(15):
                 clone = dict(base)
-                clone["id"] = f"saving-9{i:02d}"
-                clone["name"] = f"임시 생활비 상품 {i + 1}"
+                clone["id"] = f"essentials-9{i:02d}"
+                clone["name"] = f"임시 생필품 상품 {i + 1}"
                 data["products"].append(clone)
             route.fulfill(status=200, content_type="application/json", body=json.dumps(data, ensure_ascii=False))
 
-        page7.route("**/data/products.json", patch_many_saving)
+        page7.route("**/data/products.json", patch_many_essentials)
         page7.goto(BASE + "/", wait_until="networkidle")
         page7.wait_for_selector("#grid .card")
         p0 = card_state(page7)
-        check("더 보기(페이지 크기 12): 생활비 14개 fixture → 첫 12개 + '더 보기 2개 남음'",
-              p0["count"] == 12 and (not p0["moreHidden"]) and "더 보기" in p0["moreText"] and "2개 남음" in p0["moreText"],
-              f"카드 {p0['count']}개 / 버튼 '{p0['moreText']}'")
+        check("더 보기(페이지 크기 24): 생필품 28개 fixture → 첫 24개 · 소분류 섹션 유지(욕실·세탁 17 + 주방·식료품 5 + 생활 잡화 2) · '더 보기 4개 남음'",
+              p0["count"] == 24 and (not p0["moreHidden"]) and "더 보기" in p0["moreText"] and "4개 남음" in p0["moreText"]
+              and [(s["group"], s["count"]) for s in groups_info(page7)["sections"]] == [("bath-laundry", 17), ("kitchen-food", 5), ("home-goods", 2)],
+              f"카드 {p0['count']}개 / 버튼 '{p0['moreText']}' / 섹션 {[(s['title'], s['count']) for s in groups_info(page7)['sections']]}")
         page7.click("#more-btn")
         page7.wait_for_timeout(200)
         p1 = card_state(page7)
-        check("더 보기 클릭 → 14개로 증가 · 버튼 숨김", p1["count"] == 14 and p1["moreHidden"], f"카드 {p1['count']}개")
+        check("더 보기 클릭 → 28개로 증가 · 3섹션 완성(주방·식료품 5) · 버튼 숨김",
+              p1["count"] == 28 and p1["moreHidden"]
+              and [(s["group"], s["count"]) for s in groups_info(page7)["sections"]] == [("bath-laundry", 21), ("kitchen-food", 5), ("home-goods", 2)],
+              f"카드 {p1['count']}개 / 섹션 {[(s['title'], s['count']) for s in groups_info(page7)['sections']]}")
         ctx7.close()
 
         # ================= 데스크톱 1280×800 그래프 fixture (+ 미국 서부 시간대 UTC 밀림 방지 확인) =================
@@ -1035,13 +1237,12 @@ def run():
         page3.wait_for_selector("#grid .card")
 
         d0 = card_state(page3)
-        check("데스크톱 기본 진입: 생활비 탭 4개 · 상부 3탭 라벨 [생활비, 생필품, 여행 준비물]",
-              d0["activeTab"] == "saving" and d0["count"] == 4 and d0["ids"] == CAT_PRODUCT_IDS["saving"]
-              and [t["label"] for t in tab_info(page3)] == ["생활비", "생필품", "여행 준비물"],
+        check("데스크톱 기본 진입: 생필품 탭 13개·소분류 3섹션 · 상부 2탭 라벨 [생필품, 여행 준비물]",
+              d0["activeTab"] == "essentials" and d0["count"] == 13 and d0["ids"] == grouped_ids("essentials")
+              and [t["label"] for t in tab_info(page3)] == ["생필품", "여행 준비물"]
+              and [s["group"] for s in groups_info(page3)["sections"]] == ["bath-laundry", "kitchen-food", "home-goods"],
               f"{d0['countText']} / activeTab={d0['activeTab']}")
-        # 데스크톱 레이아웃 실측은 상품이 가장 많은 '생필품' 탭(9개)으로 전환해서 확인
-        page3.click('.tab[data-category="essentials"]')
-        page3.wait_for_timeout(250)
+        page3.wait_for_timeout(150)
 
         dl = view_state(page3)
         check("데스크톱 1280×800 기본 리스트 뷰: 2열 컴팩트 행 · 첫 화면 상품 6개 이상 완전 노출 · 썸네일 56~64px · 가로 스크롤 없음",
@@ -1067,20 +1268,22 @@ def run():
                 app: r('#app'), strip: r('#disclosure-top'), stripLines: lines, tabs: r('#tabs-wrap'), toolbar: r('#toolbar'), grid: r('#grid'),
                 cols: getComputedStyle(document.getElementById('grid')).gridTemplateColumns.split(' ').length,
                 cards, visible: cards.filter(c => c.top >= 0 && c.bottom <= vh).length,
+                inView: cards.filter(c => c.top < vh && c.bottom > 0).length,
                 firstRowTop: cards[0].top, firstRowBottom: cards[0].bottom,
               };
             }"""
         )
-        check("데스크톱 1280×800 카드(grid) 전환: 중앙 max-width 1120px · 4열 그리드",
-              abs(d["app"]["width"] - 1120) <= 1 and d["cols"] == 4,
-              f"앱 폭 {d['app']['width']}px / 그리드 {d['cols']}열 / 카드 폭 {d['cards'][0]['width']}px")
-        check("데스크톱: 가로 스크롤 없음 · 공정위 띠 1줄 · 첫 화면 카드 4장 이상 완전 노출",
-              d["scrollW"] <= 1280 and d["stripLines"] == 1 and d["visible"] >= 4,
-              f"scrollWidth {d['scrollW']} / 띠 {d['stripLines']}줄 / 완전 노출 {d['visible']}장 (1행 top {d['firstRowTop']} bottom {d['firstRowBottom']})")
+        check("데스크톱 1280×800 카드(grid) 전환: 중앙 max-width 1120px · 4열 그리드 · 소분류 섹션 유지",
+              abs(d["app"]["width"] - 1120) <= 1 and d["cols"] == 4 and groups_info(page3)["grouped"]
+              and groups_info(page3)["sectionCount"] == 3,
+              f"앱 폭 {d['app']['width']}px / 그리드 {d['cols']}열 / 카드 폭 {d['cards'][0]['width']}px / 섹션 {groups_info(page3)['sectionCount']}개")
+        check("데스크톱: 가로 스크롤 없음 · 공정위 띠 1줄 · 첫 화면에 첫 행 카드 4장 노출(상단이 화면 안, 섹션 헤더 아래)",
+              d["scrollW"] <= 1280 and d["stripLines"] == 1 and d["inView"] >= 4 and d["firstRowTop"] < 800,
+              f"scrollWidth {d['scrollW']} / 띠 {d['stripLines']}줄 / 화면과 겹치는 카드 {d['inView']}장 · 완전 노출 {d['visible']}장 (1행 top {d['firstRowTop']} bottom {d['firstRowBottom']})")
         d_cards = cards_info(page3)
         d_notice = page3.locator("#price-notice").inner_text().strip()
         check("데스크톱 카드: '예시·제휴 승인 전' 배지 · 빈 그래프 · 스펙 16자 이내 · 잘림 없음 · 가격 안내 노출",
-              len(d_cards) == len(CAT_PRODUCT_IDS["essentials"]) == 9 and all(c["trend"] == "예시·제휴 승인 전" and not c["hasDataSpark"] and c["hasEmptySpark"]
+              len(d_cards) == len(CAT_PRODUCT_IDS["essentials"]) == 13 and all(c["trend"] == "예시·제휴 승인 전" and not c["hasDataSpark"] and c["hasEmptySpark"]
                                          and 1 <= c["reasonLen"] <= 16 and not c["reasonClipped"] and not c["nameClipped"] for c in d_cards)
               and d_notice == PRICE_NOTICE,
               f"카드 {len(d_cards)}장 / 최대 설명 {max(c['reasonLen'] for c in d_cards)}자 / 안내 '{d_notice}'")
@@ -1102,17 +1305,28 @@ def run():
         tmp_data = Path(td) / "products.json"
         shutil.copyfile(ROOT / "data" / "products.json", tmp_data)
 
-        r_add = run_cli("add", "--data", str(tmp_data), "--category", "essentials", "--name", "검증용 임시 상품", "--partner", "naver",
+        r_add = run_cli("add", "--data", str(tmp_data), "--category", "essentials", "--group", "bath-laundry", "--name", "검증용 임시 상품", "--partner", "naver",
                         "--reason", "임시 스펙 기준", "--price", "1000", "--tags", "임시", "--icon", "box", "--price-note", "쿠폰 미적용 기준가")
         added = json.loads(tmp_data.read_text(encoding="utf-8"))
         newp = added["products"][-1]
-        check("add_product.py add(임시): 22개 · essentials-001 · draft · price_status=sample · checked_at null · price_history [] · price_trend none",
+        check("add_product.py add(임시·--group bath-laundry): 22개 · essentials-001 · group=bath-laundry · draft · price_status=sample · checked_at null · price_history [] · price_trend none",
               r_add.returncode == 0 and len(added["products"]) == 22 and newp.get("id") == "essentials-001" and newp.get("status") == "draft"
+              and newp.get("group") == "bath-laundry" and list(newp.keys())[:3] == ["id", "category", "group"]
               and newp.get("price_status") == "sample" and newp.get("checked_at") is None and newp.get("price_history") == []
               and newp.get("price_trend") == "none" and newp.get("price_note") == "쿠폰 미적용 기준가",
-              f"id={newp.get('id')} / {(r_add.stdout.strip().splitlines() or [''])[-1]}")
+              f"id={newp.get('id')} / group={newp.get('group')} / {(r_add.stdout.strip().splitlines() or [''])[-1]}")
 
-        r_draft_checked = run_cli("add", "--data", str(tmp_data), "--category", "essentials", "--name", "임시2", "--partner", "naver",
+        r_no_group = run_cli("add", "--data", str(tmp_data), "--category", "essentials", "--name", "그룹 없음", "--partner", "naver", "--reason", "임시")
+        check("add_product.py add: --group 없으면 거부(종료 코드 2, argparse 필수 인자)",
+              r_no_group.returncode == 2 and "--group" in r_no_group.stderr,
+              (r_no_group.stderr.strip().splitlines() or [""])[-1][:140])
+
+        r_bad_group = run_cli("add", "--data", str(tmp_data), "--category", "essentials", "--group", "packing", "--name", "잘못된 그룹", "--partner", "naver", "--reason", "임시")
+        check("add_product.py add: category에 없는 group(essentials+packing)은 거부(종료 코드 2, 가능 목록 안내)",
+              r_bad_group.returncode == 2 and "packing" in r_bad_group.stderr and "bath-laundry" in r_bad_group.stderr,
+              (r_bad_group.stderr.strip().splitlines() or [""])[-1][:140])
+
+        r_draft_checked = run_cli("add", "--data", str(tmp_data), "--category", "essentials", "--group", "bath-laundry", "--name", "임시2", "--partner", "naver",
                                   "--reason", "임시", "--price", "1000", "--checked-at", "2026-12-31")
         check("add_product.py add: draft에 checked_at(실측 기준일) 넣으면 거부(종료 코드 1)",
               r_draft_checked.returncode == 1 and "checked_at" in r_draft_checked.stdout,
@@ -1211,22 +1425,37 @@ def run():
               r_mis.returncode == 1 and "price_history" in r_mis.stdout,
               (next((ln for ln in r_mis.stdout.splitlines() if "price_history" in ln), "") or "")[:120])
 
-    # ================= 3탭(saving·essentials·travel) 카테고리 CLI 검증 =================
+    # ================= 2탭(essentials·travel) + group CLI 검증 / saving·living 거부 =================
     with tempfile.TemporaryDirectory() as td2:
         tmp2 = Path(td2) / "products.json"
         shutil.copyfile(ROOT / "data" / "products.json", tmp2)
         added_ids = {}
-        for cat in ("saving", "essentials", "travel"):
-            rr = run_cli("add", "--data", str(tmp2), "--category", cat, "--name", f"{cat} 임시 상품", "--partner", "naver", "--reason", "임시")
+        for cat, grp in (("essentials", "kitchen-food"), ("travel", "packing")):
+            rr = run_cli("add", "--data", str(tmp2), "--category", cat, "--group", grp, "--name", f"{cat} 임시 상품", "--partner", "naver", "--reason", "임시")
             added_ids[cat] = json.loads(tmp2.read_text(encoding="utf-8"))["products"][-1].get("id") if rr.returncode == 0 else f"ERR({rr.returncode})"
-        check("add_product.py 3탭 카테고리 모두 추가 가능 · 자동 id saving-001 / essentials-001 / travel-009",
-              added_ids == {"saving": "saving-001", "essentials": "essentials-001", "travel": "travel-009"},
+        check("add_product.py 2탭 카테고리 추가 가능 · 자동 id essentials-001 / travel-009 · group 저장",
+              added_ids == {"essentials": "essentials-001", "travel": "travel-009"}
+              and json.loads(tmp2.read_text(encoding="utf-8"))["products"][-1].get("group") == "packing",
               str(added_ids))
-        r_old = run_cli("add", "--data", str(tmp2), "--category", "living", "--name", "옛 카테고리", "--partner", "naver", "--reason", "임시")
-        check("add_product.py: 분리 전 옛 카테고리 id 'living'은 거부(알 수 없는 category)",
-              r_old.returncode == 2 and "living" in r_old.stderr, (r_old.stderr.strip().splitlines() or [""])[-1][:120])
+        r_old_saving = run_cli("add", "--data", str(tmp2), "--category", "saving", "--group", "bath-laundry", "--name", "옛 생활비 탭", "--partner", "naver", "--reason", "임시")
+        r_old_living = run_cli("add", "--data", str(tmp2), "--category", "living", "--group", "bath-laundry", "--name", "옛 카테고리", "--partner", "naver", "--reason", "임시")
+        check("add_product.py: 제거된 'saving'(생활비)·'living' 카테고리는 거부(종료 코드 2, 알 수 없는 category)",
+              r_old_saving.returncode == 2 and "saving" in r_old_saving.stderr and "essentials, travel" in r_old_saving.stderr
+              and r_old_living.returncode == 2 and "living" in r_old_living.stderr,
+              (r_old_saving.stderr.strip().splitlines() or [""])[-1][:120] + " / " + (r_old_living.stderr.strip().splitlines() or [""])[-1][:80])
         r_val2 = run_cli("validate", "--data", str(tmp2))
-        check("add_product.py validate: 3탭 추가 후 24개 통과", r_val2.returncode == 0 and "[OK] 24개" in r_val2.stdout, (r_val2.stdout.strip().splitlines() or [""])[-1])
+        check("add_product.py validate: 2탭 추가 후 23개 통과", r_val2.returncode == 0 and "[OK] 23개" in r_val2.stdout, (r_val2.stdout.strip().splitlines() or [""])[-1])
+
+        # 저장된 상품의 category/group을 옛 값으로 바꾸면 validate가 거부
+        for bad_field, bad_value, needle in (("category", "saving", "category"), ("group", "bathroom", "group"), ("group", "packing", "group")):
+            tam = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))
+            tam["products"][0][bad_field] = bad_value
+            bad_file = Path(td2) / f"bad-{bad_value}.json"
+            bad_file.write_text(json.dumps(tam, ensure_ascii=False, indent=2), encoding="utf-8")
+            rb = run_cli("validate", "--data", str(bad_file))
+            check(f"validate: 상품 {bad_field}='{bad_value}' → 오류(종료 코드 1, {needle})",
+                  rb.returncode == 1 and f"알 수 없는 {needle}" in rb.stdout,
+                  (next((ln for ln in rb.stdout.splitlines() if "알 수 없는" in ln), "") or "")[:120])
 
     # 실제 데이터가 임시 테스트로 오염되지 않았는지 재확인
     final_real = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))
@@ -1236,11 +1465,24 @@ def run():
           f"상품 {len(final_real['products'])}개 / data 폴더: {sorted(p.name for p in (ROOT / 'data').glob('*'))}")
 
     dist = {c: sum(1 for p in final_real["products"] if p.get("category") == c) for c in CAT_IDS}
-    check("실제 data/products.json 3탭 분포: saving 4 · essentials 9 · travel 8 (config categories 3탭과 정확히 일치 · 알 수 없는 category 0)",
-          CAT_IDS == ["saving", "essentials", "travel"] and [CAT_LABEL[c] for c in CAT_IDS] == ["생활비", "생필품", "여행 준비물"]
-          and dist == {"saving": 4, "essentials": 9, "travel": 8}
-          and all(p.get("category") in CAT_IDS for p in final_real["products"]),
-          f"분포 {dist}")
+    group_dist = {(c, g): sum(1 for p in final_real["products"] if p.get("category") == c and p.get("group") == g) for c in CAT_IDS for g in SUBS[c]}
+    want_group_dist = {(cid, gid): n for cid in CAT_IDS for gid, _, n in GROUP_EXPECT[cid]}
+    check("실제 data/products.json 2탭 분포: essentials 13 · travel 8 / 소분류 분포 [욕실·세탁 6 · 주방·식료품 5 · 생활 잡화 2 / 수납·패킹 3 · 전자·충전 2 · 휴대·편의 3] · saving 0 · group 누락 0",
+          CAT_IDS == ["essentials", "travel"] and [CAT_LABEL[c] for c in CAT_IDS] == ["생필품", "여행 준비물"]
+          and [len(SUBS[c]) for c in CAT_IDS] == [3, 3]
+          and dist == {"essentials": 13, "travel": 8} and group_dist == want_group_dist
+          and all(p.get("category") in CAT_IDS and p.get("group") in SUBS.get(p.get("category"), []) for p in final_real["products"])
+          and not any(p.get("category") == "saving" for p in final_real["products"]),
+          f"분포 {dist} / 소분류 {group_dist}")
+
+    cfg_raw = (ROOT / "data" / "config.json").read_text(encoding="utf-8")
+    check("config.json에서 생활비·saving 카테고리 제거 · 제목/부제/소개는 생필품·여행 준비물 기준 · 공정위 문구 원문 유지",
+          len(CONFIG["categories"]) == 2 and "saving" not in [c["id"] for c in CONFIG["categories"]]
+          and "생활비" not in cfg_raw and "생활비" not in (ROOT / "index.html").read_text(encoding="utf-8")
+          and CONFIG["site"]["title"] == "VialiS Select · 생필품·여행 준비물"
+          and CONFIG["brand"]["subtitle"] == "생필품·여행 준비물"
+          and CONFIG["disclosure"]["short_text"] == "광고 · 제휴 링크 포함 — 쿠팡 파트너스·네이버 쇼핑 커넥트·올리브영 큐레이터 활동으로 구매 시 일정액의 수수료를 제공받습니다.",
+          f"tabs={[c['label'] for c in CONFIG['categories']]} / title='{CONFIG['site']['title']}' / '생활비' 등장 config={cfg_raw.count('생활비')}")
 
     # ================= 요청/오류 정리 =================
     external = [u for u in bucket["requests"] if not u.startswith(BASE) and not u.startswith("data:")]
