@@ -14,6 +14,7 @@
     products: [],
     meta: {},
     tab: null,
+    group: 'all',
     partner: 'all',
     query: '',
     sort: 'latest',
@@ -57,6 +58,8 @@
         var sortIds = state.config.sort.options.map(function (s) { return s.id; });
 
         state.tab = categoryIds.indexOf(params.get('tab')) >= 0 ? params.get('tab') : categoryIds[0];
+        var subIds = subcategoriesOf(state.tab).map(function (s) { return s.id; });
+        state.group = subIds.indexOf(params.get('group')) >= 0 ? params.get('group') : 'all';
         state.partner = partnerIds.indexOf(params.get('partner')) >= 0 ? params.get('partner') : 'all';
         state.query = (params.get('q') || '').slice(0, 80);
         state.sort = sortIds.indexOf(params.get('sort')) >= 0 ? params.get('sort') : (state.config.sort.default || 'latest');
@@ -66,6 +69,7 @@
 
         applyConfig();
         renderTabs();
+        renderGroupChips();
         renderChips();
         syncViewState();
         bindEvents();
@@ -108,6 +112,7 @@
     el.banner = document.getElementById('banner');
     el.tabsWrap = document.getElementById('tabs-wrap');
     el.tabs = document.getElementById('tabs');
+    el.subtabs = document.getElementById('subtabs');
     el.toolbar = document.getElementById('toolbar');
     el.searchInput = document.getElementById('search');
     el.searchClear = document.getElementById('search-clear');
@@ -142,7 +147,7 @@
 
     var categories = Array.isArray(c.categories) && c.categories.length
       ? c.categories
-      : [{ id: 'saving', label: '생활비', default_icon: 'basket', tint: 'sage' }];
+      : [{ id: 'essentials', label: '생필품', default_icon: 'roll', tint: 'sage', subcategories: [] }];
     var partners = Array.isArray(c.partners) ? c.partners : [];
     var sortOptions = Array.isArray(sort.options) && sort.options.length
       ? sort.options
@@ -198,11 +203,18 @@
       },
       price_labels: normalizePriceLabels(c.price_labels),
       categories: categories.map(function (cat) {
+        var subs = Array.isArray(cat.subcategories) ? cat.subcategories : [];
         return {
           id: String(cat.id || ''),
           label: cat.label || String(cat.id || ''),
           default_icon: sanitizeIcon(cat.default_icon) || 'box',
-          tint: /^[a-z0-9_-]+$/i.test(String(cat.tint || '')) ? cat.tint : 'sage'
+          tint: /^[a-z0-9_-]+$/i.test(String(cat.tint || '')) ? cat.tint : 'sage',
+          subcategories: subs.filter(function (s) { return s && typeof s === 'object' && s.id; }).map(function (s) {
+            return {
+              id: String(s.id || ''),
+              label: s.label || String(s.id || '')
+            };
+          })
         };
       }),
       partners: partners.map(function (p) {
@@ -324,6 +336,17 @@
   function partnerFor(id) {
     var list = state.config.partners;
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function subcategoriesOf(categoryId) {
+    var cat = categoryFor(categoryId);
+    return cat && Array.isArray(cat.subcategories) ? cat.subcategories : [];
+  }
+
+  function subcategoryFor(categoryId, groupId) {
+    var list = subcategoriesOf(categoryId);
+    for (var i = 0; i < list.length; i++) if (list[i].id === groupId) return list[i];
     return null;
   }
 
@@ -455,6 +478,34 @@
     }).join('');
   }
 
+  function renderGroupChips() {
+    if (!el.subtabs) return;
+    var subs = subcategoriesOf(state.tab);
+    if (!subs.length) {
+      el.subtabs.innerHTML = '';
+      el.subtabs.hidden = true;
+      return;
+    }
+    var tabProducts = state.products.filter(function (p) { return p.category === state.tab; });
+    var html = '<button type="button" class="subchip" data-group="all" aria-pressed="' + (state.group === 'all' ? 'true' : 'false') + '">' +
+      '전체 <span class="subchip-count">' + tabProducts.length + '</span></button>';
+    html += subs.map(function (sub) {
+      var n = tabProducts.filter(function (p) { return p.group === sub.id; }).length;
+      return '<button type="button" class="subchip" data-group="' + escapeHtml(sub.id) + '" aria-pressed="' + (state.group === sub.id ? 'true' : 'false') + '">' +
+        escapeHtml(sub.label) + ' <span class="subchip-count">' + n + '</span></button>';
+    }).join('');
+    el.subtabs.hidden = false;
+    el.subtabs.innerHTML = html;
+  }
+
+  function syncGroupState() {
+    if (!el.subtabs) return;
+    var btns = el.subtabs.querySelectorAll('.subchip');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].setAttribute('aria-pressed', btns[i].dataset.group === state.group ? 'true' : 'false');
+    }
+  }
+
   function renderChips() {
     var chips = [{ id: 'all', label: '전체', tone: '' }].concat(state.config.partners);
     el.chips.innerHTML = chips.map(function (p) {
@@ -470,6 +521,10 @@
     var tokens = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     var list = state.products.filter(function (p) { return p.category === state.tab; });
 
+    if (state.group !== 'all') {
+      list = list.filter(function (p) { return p.group === state.group; });
+    }
+
     if (state.partner !== 'all') {
       list = list.filter(function (p) { return p.partner === state.partner; });
     }
@@ -477,11 +532,13 @@
     if (tokens.length) {
       list = list.filter(function (p) {
         var partner = partnerFor(p.partner);
+        var sub = subcategoryFor(p.category, p.group);
         var haystack = [
           p.name || '',
           p.reason || '',
           Array.isArray(p.tags) ? p.tags.join(' ') : '',
-          partner ? partner.label : ''
+          partner ? partner.label : '',
+          sub ? sub.label : ''
         ].join(' ').toLowerCase();
         return tokens.every(function (t) { return haystack.indexOf(t) >= 0; });
       });
@@ -517,6 +574,7 @@
     var items = getFilteredSorted();
 
     syncTabState();
+    syncGroupState();
     syncChipState();
     syncViewState();
     el.sortSelect.value = state.sort;
@@ -524,7 +582,9 @@
     el.resultCount.innerHTML = '총 <strong>' + items.length + '</strong>개 상품';
 
     var visible = items.slice(0, state.shown);
-    el.grid.innerHTML = visible.map(cardHtml).join('');
+    var grouped = state.sort === 'latest' && subcategoriesOf(state.tab).length > 0;
+    el.grid.classList.toggle('is-grouped', grouped);
+    el.grid.innerHTML = grouped ? groupedHtml(visible) : visible.map(cardHtml).join('');
 
     var isEmpty = items.length === 0;
     el.grid.hidden = isEmpty;
@@ -537,6 +597,40 @@
     } else {
       el.moreBtn.hidden = true;
     }
+  }
+
+  // 기본(최신순) 보기: 현재 탭의 상품을 소분류(group) 섹션 헤더 아래로 묶어 표시한다.
+  // 검색·제휴사 필터·소분류 칩으로 결과가 줄면 매칭되는 섹션만 남고 빈 섹션은 그리지 않는다.
+  function groupedHtml(items) {
+    var subs = subcategoriesOf(state.tab);
+    var byGroup = {};
+    items.forEach(function (p) {
+      var key = p.group || '';
+      if (!byGroup[key]) byGroup[key] = [];
+      byGroup[key].push(p);
+    });
+    var html = '';
+    subs.forEach(function (sub) {
+      var list = byGroup[sub.id];
+      if (!list || !list.length) return;
+      html += '<section class="group" data-group="' + escapeHtml(sub.id) + '">' +
+        '<header class="group-head"><h2 class="group-title">' + escapeHtml(sub.label) + '</h2>' +
+        '<span class="group-count">' + list.length + '</span></header>' +
+        list.map(cardHtml).join('') +
+      '</section>';
+      delete byGroup[sub.id];
+    });
+    // 설정에 없는 소분류가 들어온 경우에도 상품을 숨기지 않고 마지막에 모아 보여준다.
+    Object.keys(byGroup).forEach(function (key) {
+      var list = byGroup[key];
+      if (!list || !list.length) return;
+      html += '<section class="group" data-group="' + escapeHtml(key) + '">' +
+        '<header class="group-head"><h2 class="group-title">' + escapeHtml(key || '기타') + '</h2>' +
+        '<span class="group-count">' + list.length + '</span></header>' +
+        list.map(cardHtml).join('') +
+      '</section>';
+    });
+    return html;
   }
 
   function syncTabState() {
@@ -843,6 +937,14 @@
       setTab(tabs[next].dataset.category);
     });
 
+    if (el.subtabs) {
+      el.subtabs.addEventListener('click', function (event) {
+        var btn = event.target.closest('.subchip');
+        if (!btn || !btn.dataset.group) return;
+        setGroup(btn.dataset.group);
+      });
+    }
+
     el.chips.addEventListener('click', function (event) {
       var chip = event.target.closest('.chip');
       if (!chip || !chip.dataset.partner) return;
@@ -897,6 +999,7 @@
     el.resetFilters.addEventListener('click', function () {
       state.query = '';
       state.partner = 'all';
+      state.group = 'all';
       state.shown = pageSize();
       el.searchInput.value = '';
       el.searchClear.hidden = true;
@@ -908,6 +1011,18 @@
   function setTab(categoryId) {
     if (!categoryId || categoryId === state.tab) return;
     state.tab = categoryId;
+    state.group = 'all';
+    state.shown = pageSize();
+    renderGroupChips();
+    updateUrl();
+    render();
+    scrollToResults();
+  }
+
+  function setGroup(groupId) {
+    if (!groupId || groupId === state.group) return;
+    if (groupId !== 'all' && !subcategoryFor(state.tab, groupId)) return;
+    state.group = groupId;
     state.shown = pageSize();
     updateUrl();
     render();
@@ -957,6 +1072,7 @@
       var params = new URLSearchParams();
       var firstCategory = state.config.categories[0] ? state.config.categories[0].id : '';
       if (state.tab !== firstCategory) params.set('tab', state.tab);
+      if (state.group !== 'all') params.set('group', state.group);
       if (state.partner !== 'all') params.set('partner', state.partner);
       if (state.query.trim()) params.set('q', state.query.trim());
       if (state.sort !== (state.config.sort.default || 'latest')) params.set('sort', state.sort);
