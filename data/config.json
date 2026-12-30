@@ -1,13 +1,13 @@
 {
   "site": {
     "lang": "ko",
-    "title": "VialiS Select · 생활비·생필품·여행 준비물",
-    "description": "매달 나가는 생활비와 생필품, 여행 준비물만 골라 담은 셀렉트 허브. 상품명·태그 검색, 제휴사 필터, 가격순 정렬을 지원합니다."
+    "title": "VialiS Select · 생필품·여행 준비물",
+    "description": "매달 반복되는 생필품과 여행 출발 전 챙길 준비물만 골라 담은 셀렉트 허브. 상품명·태그 검색, 제휴사 필터, 가격순 정렬을 지원합니다."
   },
   "brand": {
     "name": "VialiS Select",
-    "subtitle": "생활비·생필품·여행 준비물",
-    "tagline": "매달 나가는 생활비·생필품과 여행 준비물을 스펙·기준으로 정리한 셀렉트 허브.",
+    "subtitle": "생필품·여행 준비물",
+    "tagline": "매달 반복되는 생필품과 여행 출발 전 챙길 준비물을 스펙·기준으로 정리한 셀렉트 허브.",
     "preview_note": "미리보기 · 가격은 예시이며 링크는 승인 후 연결됩니다."
   },
   "contact": {
@@ -72,25 +72,46 @@
   },
   "categories": [
     {
-      "id": "saving",
-      "label": "생활비",
-      "description": "매달 반복되는 식료품·절약 소모품을 단가·용량 기준으로 정리.",
-      "default_icon": "basket",
-      "tint": "sage"
-    },
-    {
       "id": "essentials",
       "label": "생필품",
       "description": "화장지·세제·키친타월 같은 데일리 소모품을 용량·구성 기준으로 정리.",
       "default_icon": "roll",
-      "tint": "sage"
+      "tint": "sage",
+      "subcategories": [
+        {
+          "id": "bath-laundry",
+          "label": "욕실·세탁"
+        },
+        {
+          "id": "kitchen-food",
+          "label": "주방·식료품"
+        },
+        {
+          "id": "home-goods",
+          "label": "생활 잡화"
+        }
+      ]
     },
     {
       "id": "travel",
       "label": "여행 준비물",
       "description": "출발 전에 챙길 여행 준비물을 스펙 기준으로 정리.",
       "default_icon": "suitcase",
-      "tint": "sand"
+      "tint": "sand",
+      "subcategories": [
+        {
+          "id": "packing",
+          "label": "수납·패킹"
+        },
+        {
+          "id": "power",
+          "label": "전자·충전"
+        },
+        {
+          "id": "convenience",
+          "label": "휴대·편의"
+        }
+      ]
     }
   ],
   "partners": [
@@ -132,7 +153,7 @@
     ]
   },
   "pagination": {
-    "page_size": 12
+    "page_size": 24
   },
   "footer": {
     "note": "표시 가격은 변동될 수 있으며, 최종 가격·재고는 이동한 판매처에서 확인하세요. 실제 링크는 제휴 승인 후 연결되며, 카드 정보는 주기적으로 갱신합니다.",

@@ -4,6 +4,7 @@
     {
       "id": "living-001",
       "category": "essentials",
+      "group": "bath-laundry",
       "name": "3겹 롤화장지 30롤",
       "partner": "coupang",
       "reason": "3겹·30m×30롤 기준",
@@ -25,6 +26,7 @@
     {
       "id": "living-002",
       "category": "essentials",
+      "group": "bath-laundry",
       "name": "세탁세제 리필 3L",
       "partner": "coupang",
       "reason": "3L 리필 용량 기준",
@@ -46,6 +48,7 @@
     {
       "id": "living-003",
       "category": "essentials",
+      "group": "bath-laundry",
       "name": "건조기 시트 200매",
       "partner": "coupang",
       "reason": "200매·1회 1장 기준",
@@ -66,6 +69,7 @@
     {
       "id": "living-004",
       "category": "essentials",
+      "group": "kitchen-food",
       "name": "주방세제 리필 1.2L×4",
       "partner": "naver",
       "reason": "1.2L×4통 묶음 기준",
@@ -86,7 +90,8 @@
     },
     {
       "id": "living-005",
-      "category": "saving",
+      "category": "essentials",
+      "group": "kitchen-food",
       "name": "멸균우유 1L×24",
       "partner": "naver",
       "reason": "1L×24팩·상온 보관 기준",
@@ -107,6 +112,7 @@
     {
       "id": "living-006",
       "category": "essentials",
+      "group": "bath-laundry",
       "name": "핸드워시 리필 1L",
       "partner": "oliveyoung",
       "reason": "1L 리필 용량 기준",
@@ -127,6 +133,7 @@
     {
       "id": "living-007",
       "category": "essentials",
+      "group": "bath-laundry",
       "name": "섬유유연제 리필 2.4L",
       "partner": "coupang",
       "reason": "2.4L 대용량 리필 기준",
@@ -148,6 +155,7 @@
     {
       "id": "living-008",
       "category": "essentials",
+      "group": "kitchen-food",
       "name": "무형광 키친타월 6롤",
       "partner": "coupang",
       "reason": "무형광 6롤 구성 기준",
@@ -168,6 +176,7 @@
     {
       "id": "living-009",
       "category": "essentials",
+      "group": "kitchen-food",
       "name": "주방 고무장갑 10켤레",
       "partner": "naver",
       "reason": "10켤레 묶음 구성 기준",
@@ -187,7 +196,8 @@
     },
     {
       "id": "living-010",
-      "category": "saving",
+      "category": "essentials",
+      "group": "kitchen-food",
       "name": "압축형 지퍼백 대용량",
       "partner": "coupang",
       "reason": "압축형 지퍼백 대용량 기준",
@@ -208,6 +218,7 @@
     {
       "id": "living-011",
       "category": "essentials",
+      "group": "bath-laundry",
       "name": "세면 타월 10장",
       "partner": "naver",
       "reason": "10장 묶음 구성 기준",
@@ -227,7 +238,8 @@
     },
     {
       "id": "living-012",
-      "category": "saving",
+      "category": "essentials",
+      "group": "home-goods",
       "name": "제습제 리필 12개입",
       "partner": "coupang",
       "reason": "12개입 구성 기준",
@@ -247,7 +259,8 @@
     },
     {
       "id": "living-013",
-      "category": "saving",
+      "category": "essentials",
+      "group": "home-goods",
       "name": "보온 텀블러 500ml",
       "partner": "oliveyoung",
       "reason": "500ml 보온 텀블러 기준",
@@ -268,6 +281,7 @@
     {
       "id": "travel-001",
       "category": "travel",
+      "group": "packing",
       "name": "기내 반입용 압축팩 10매",
       "partner": "coupang",
       "reason": "10매·기내 반입 크기 기준",
@@ -288,6 +302,7 @@
     {
       "id": "travel-002",
       "category": "travel",
+      "group": "packing",
       "name": "접이식 여행용 파우치 세트",
       "partner": "naver",
       "reason": "여행용 파우치 세트 구성",
@@ -308,6 +323,7 @@
     {
       "id": "travel-003",
       "category": "travel",
+      "group": "power",
       "name": "만능 여행용 변환 어댑터",
       "partner": "coupang",
       "reason": "220V 호환·멀티 어댑터",
@@ -328,6 +344,7 @@
     {
       "id": "travel-004",
       "category": "travel",
+      "group": "power",
       "name": "휴대용 보조배터리 10000mAh",
       "partner": "coupang",
       "reason": "10000mAh 배터리 기준",
@@ -348,6 +365,7 @@
     {
       "id": "travel-005",
       "category": "travel",
+      "group": "convenience",
       "name": "접이식 우산",
       "partner": "naver",
       "reason": "접이식·휴대용 크기 기준",
@@ -368,6 +386,7 @@
     {
       "id": "travel-006",
       "category": "travel",
+      "group": "convenience",
       "name": "휴대용 물병 500ml",
       "partner": "naver",
       "reason": "500ml 휴대용 크기 기준",
@@ -388,6 +407,7 @@
     {
       "id": "travel-007",
       "category": "travel",
+      "group": "convenience",
       "name": "여행용 미니 세면 세트",
       "partner": "oliveyoung",
       "reason": "기내 액체 규정·4종 구성",
@@ -408,6 +428,7 @@
     {
       "id": "travel-008",
       "category": "travel",
+      "group": "packing",
       "name": "기내용 캐리어 20인치",
       "partner": "naver",
       "reason": "20인치·기내 반입 크기",
