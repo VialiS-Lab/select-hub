@@ -1,7 +1,7 @@
-# VialiS Select — 생활비 & 여행 준비물
+# VialiS Select — 생활비·생필품·여행 준비물
 
 데이터 분리형 정적 큐레이션 사이트 MVP입니다.
-HTML을 손대지 않고 `data/products.json`에 항목을 추가하면 카드가 늘어나고, 탭(생활비·생필품 / 여행 준비물)·제휴사 필터·검색·정렬·더 보기가 자동으로 동작합니다.
+HTML을 손대지 않고 `data/products.json`에 항목을 추가하면 카드가 늘어나고, 탭(생활비 / 생필품 / 여행 준비물 3탭 분리)·제휴사 필터·검색·정렬·더 보기가 자동으로 동작합니다.
 
 - 디자인: **C안 · 에디토리얼 매거진형(29CM / 오늘의집 계열)** — 화이트 배경, 모던 고딕(`Pretendard` 계열), 고대비 블랙/차콜, 여백과 정렬 중심. **기본 보기는 컴팩트 리스트형(1행 1상품, 작은 60px 썸네일, 모바일 첫 화면에 상품 4개 이상)**이고, 툴바 정렬 옆 토글(`리스트`/`카드`)로 기존 2열(모바일)·4열(데스크톱) 카드형으로 전환할 수 있습니다.
 - 상단 공정위 표시: 헤더 직하 1~2줄 슬림 띠(`disclosure.short_text`, 확정형·3사 명시) + 페이지 하단 3사 상세 문구.
@@ -45,7 +45,7 @@ python3 -m http.server 8000
 ```
 
 - 모바일 폭 확인: 브라우저 개발자도구 → 기기 모드 → 390px
-- 딥링크 파라미터 지원: `?tab=travel`, `?partner=coupang`, `?q=어댑터`, `?sort=price_asc`, `?view=grid` (조합 가능, `view` 생략 시 기본 리스트 보기)
+- 딥링크 파라미터 지원: `?tab=essentials`, `?tab=travel`, `?partner=coupang`, `?q=어댑터`, `?sort=price_asc`, `?view=grid` (조합 가능, `view` 생략 시 기본 리스트 보기 · `tab` 생략 시 첫 탭 `saving`=생활비)
 
 ---
 
@@ -64,7 +64,7 @@ python3 scripts/add_product.py list
 
 # 3) 새 상품 추가 (기본 상태는 draft → "준비중"+"예시·제휴 승인 전" 배지, 링크 없음)
 python3 scripts/add_product.py add \
-  --category living \
+  --category essentials \
   --name "3겹 롤화장지 30롤" \
   --partner coupang \
   --reason "3겹·30m×30롤 기준" \
@@ -74,20 +74,20 @@ python3 scripts/add_product.py add \
   --icon roll
 
 # 4) 제휴 승인 후 실제 링크를 넣어 활성화 (status=active, url 저장)
-python3 scripts/add_product.py activate living-001 --url "https://link.coupang.com/a/실제발급링크"
+python3 scripts/add_product.py activate essentials-001 --url "https://link.coupang.com/a/실제발급링크"
 
 # 5) 활성화한 상품에 실측 가격 기록 (여기서부터 가격 추적 시작)
-python3 scripts/add_product.py record-price living-001 --price 17900 --date 2026-12-31 --note "쿠폰 미적용 기준가"
-python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027-01-07
+python3 scripts/add_product.py record-price essentials-001 --price 17900 --date 2026-12-31 --note "쿠폰 미적용 기준가"
+python3 scripts/add_product.py record-price essentials-001 --price 17400 --date 2027-01-07
 #   → price 17400, checked_at 2027-01-07, price_history 2건, price_trend "down" 자동 계산
 #   → 같은 날짜 기록은 --replace로만 덮어쓰기
 ```
 
-- `--id`를 생략하면 `카테고리id-번호` 형식으로 자동 부여됩니다 (예: `living-014`).
+- `--id`를 생략하면 `카테고리id-번호` 형식으로 자동 부여됩니다 (예: `saving-001` · `essentials-001` · `travel-009`).
 - `--price`는 생략 가능(카드에 "가격 확인 중"으로 표시).
 - `--reason`은 카드에 보이는 **한 줄 스펙·기준 요약**입니다. 공백 포함 16자 이내를 권장(넘으면 경고) — 390px 2열 카드에서 줄바꿈 없이 자연스럽게 읽히도록.
 - `--icon`은 `assets/icons/`의 파일명(확장자 제외). 없는 아이콘을 적으면 카테고리 기본 아이콘으로 대체됩니다.
-- `--category` / `--partner`는 `data/config.json`의 `categories` / `partners` id 중 하나여야 합니다.
+- `--category` / `--partner`는 `data/config.json`의 `categories` / `partners` id 중 하나여야 합니다. 카테고리 id: `saving`(생활비) · `essentials`(생필품) · `travel`(여행 준비물).
 - `--price-status`는 `sample`(예시) | `verified`(실측). 생략 시 `draft`는 `sample`, `active`는 `--checked-at`이 있으면 `verified`.
 - `--checked-at YYYY-MM-DD`는 실측 기준일입니다. **`draft` 상품에는 넣을 수 없습니다**(거부).
 - `--price-note`는 가격 기준 메모(80자 이하, 예: "쿠폰 미적용 기준가")로 `price_note`에 저장됩니다.
@@ -103,8 +103,8 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 
 ```json
 {
-  "id": "living-014",
-  "category": "living",
+  "id": "essentials-001",
+  "category": "essentials",
   "name": "상품명",
   "partner": "naver",
   "reason": "스펙·기준 요약 (16자 이내)",
@@ -125,7 +125,7 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 
 ```json
 {
-  "id": "living-014",
+  "id": "essentials-001",
   "status": "active",
   "url": "https://link.coupang.com/a/실제발급링크",
   "price": 17400,
@@ -142,8 +142,8 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| `id` | ✔ | 고유 id. 소문자·숫자·하이픈 (`living-014`) |
-| `category` | ✔ | `config.json`의 카테고리 id (`living` \| `travel`) |
+| `id` | ✔ | 고유 id. 소문자·숫자·하이픈 (`essentials-001` · 기존 샘플은 `living-001`~`living-013`) |
+| `category` | ✔ | `config.json`의 카테고리 id (`saving` 생활비 \| `essentials` 생필품 \| `travel` 여행 준비물) |
 | `name` | ✔ | 상품명 (60자 이하) |
 | `partner` | ✔ | 제휴사 id (`coupang` \| `naver` \| `oliveyoung`) |
 | `reason` | ✔ | 카드에 보이는 한 줄 스펙·기준 요약 (공백 포함 16자 이내 권장, 90자 초과 오류) |
@@ -310,7 +310,7 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 
 ## 8. 동작 메모
 
-- **탭**: `생활비·생필품` / `여행 준비물` 2개 알약형 필. 전환 시 스크롤이 결과 상단으로 이동.
+- **탭**: `생활비`(`saving`) / `생필품`(`essentials`) / `여행 준비물`(`travel`) 3개 알약형 필. 탭을 누르면 그 카테고리의 상품만 따로 표시되며, 첫 화면은 첫 탭(`생활비`)이 기본입니다. 전환 시 스크롤이 결과 상단으로 이동.
 - **검색**: 상품명·스펙 문구·태그·제휴사명을 공백 단위 AND 조건으로 필터 (입력 후 140ms 디바운스).
 - **제휴사 필터**: `전체` / `쿠팡` / `네이버` / `올리브영`.
 - **정렬**: `최신순`(added_at 내림차순) / `낮은 가격순` / `높은 가격순` (가격 미정 상품은 뒤로).
@@ -337,8 +337,8 @@ python3 scripts/verify_browser.py http://127.0.0.1:8765
 
 | 스크린샷 | 내용 |
 |---|---|
-| `preview-mobile-top.png` | 모바일 390×844 첫 화면(기본 **리스트 뷰**: 상품 4개 완전 노출 + 5번째 걸침, 공정위 슬림 띠·가격 안내·정렬/보기 토글) |
-| `preview-mobile.png` | 모바일 390px 전체 페이지(카드 그리드 뷰로 전환한 상태, 생활비·생필품 탭) |
+| `preview-mobile-top.png` | 모바일 390×844 첫 화면(기본 **리스트 뷰**: 생활비 탭 4개 완전 노출, 공정위 슬림 띠·가격 안내·정렬/보기 토글) |
+| `preview-mobile.png` | 모바일 390px 전체 페이지(카드 그리드 뷰로 전환한 상태, 생활비 탭) |
 | `preview-mobile-travel.png` | 모바일 여행 준비물 탭 전체 페이지(리스트 뷰) |
 | `preview-mobile-mid.png` | 모바일 390×844 최하단(3사 상세 공정위 문구·가격 변동 안내 푸터) |
 | `preview-mobile-active-sample.png` | `active` 전환 시 상품 보기 링크 활성 상태(실측 이력 없음 → `예시 가격·미확인`·빈 그래프, 실제 데이터는 draft 유지) |

@@ -142,7 +142,7 @@
 
     var categories = Array.isArray(c.categories) && c.categories.length
       ? c.categories
-      : [{ id: 'living', label: '생활비·생필품', default_icon: 'basket', tint: 'sage' }];
+      : [{ id: 'saving', label: '생활비', default_icon: 'basket', tint: 'sage' }];
     var partners = Array.isArray(c.partners) ? c.partners : [];
     var sortOptions = Array.isArray(sort.options) && sort.options.length
       ? sort.options
