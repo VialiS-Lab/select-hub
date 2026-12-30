@@ -1,0 +1,1055 @@
+#!/usr/bin/env python3
+"""select-hub 브라우저 실측 검증 (Playwright headless Chromium) — C안 에디토리얼 매거진형 + 미니 폴센트 1단계 기준.
+
+로컬 서버가 떠 있는 상태에서 실행:
+  python3 -m http.server 8765 --directory work/select-hub &
+  python3 work/select-hub/scripts/verify_browser.py http://127.0.0.1:8765
+
+검증:
+  · 모바일 390×844 첫 화면: 인앱 안내 1줄 → 헤더 → 공정위 슬림 띠(헤더 직하, 3사 명시·확정형) → 카테고리 필 → 툴바 → 가격 안내 → 2열 카드
+  · 빈 배너 슬롯(mode: empty) 미렌더링, 카드 1행(2장) 이상 완전 노출 + 2행 상단 노출(bounding box 실측)
+  · draft 샘플: '예시·제휴 승인 전' 배지 · '기준일 미확인' · 빈 그래프(SVG)만 표시, 데이터 스파크라인·가격 이력 없음, 최저가/후기성 문구 0건
+  · 카드 한 줄 스펙 문구: 공백 포함 16자 이내 · 말줄임/잘림 없음(모바일 생활비 13개·여행 8개 전수)
+  · 가격 스파크라인 fixture(응답 가로채기, 하락·상승·유지·이력 1건·이력 6건): 점(circle)+선(polyline)+면적(polygon)·마지막 점 강조·변동 배지·기준일·하단 X축 날짜+요일 라벨(요일 정확·겹침 0) · 가격 이력 확장(details)의 목록과 확장 그래프에는 전체 날짜+요일 표시 · 종료 후 실제 products.json은 draft 그대로
+  · 시간대 America/Los_Angeles에서도 요일 라벨 동일(UTC 밀림 방지) — 데스크톱 1280×800 그래프 fixture
+  · 카드/상단/푸터 가격·재고 기준 안내 문구
+  · 탭 전환, 검색, 제휴사 필터, 정렬, 더 보기(12개씩), 빈 결과·초기화, 딥링크, 인앱 바 닫기(localStorage)
+  · active 상품 카드(링크·sponsored·준비중 배지 없음), active 배너 렌더링 분기
+  · 하단 3사 상세 공정위 문구·푸터
+  · 데스크톱 1280×800: 중앙 max-width 1120px, 4열 그리드, 첫 화면 카드 노출
+  · 콘솔 error/warning 0 · pageerror 0 · requestfailed 0 · 외부 요청 0
+  · scripts/add_product.py validate / add / activate / record-price / 잘못된 데이터 거부 (임시 파일)
+스크린샷: preview-mobile-top / preview-mobile-travel / preview-mobile-mid / preview-desktop / preview-desktop-full /
+          preview-mobile(full) / preview-mobile-active-sample / preview-price-demo / preview-price-demo-history
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+KO_DOW = ["월", "화", "수", "목", "금", "토", "일"]
+
+
+def ko_wd(datestr: str) -> str:
+    y, m, d = map(int, datestr.split("-"))
+    return KO_DOW[datetime.date(y, m, d).weekday()]
+
+
+def overlapping_pairs(labels, tol: float = 0.5):
+    out = []
+    for i in range(len(labels)):
+        for j in range(i + 1, len(labels)):
+            a, b = labels[i], labels[j]
+            if max(a["left"], b["left"]) < min(a["right"], b["right"]) - tol and max(a["top"], b["top"]) < min(a["bottom"], b["bottom"]) - tol:
+                out.append((a["text"], b["text"]))
+    return out
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8765").rstrip("/")
+
+PRICE_NOTICE = "표시 가격은 변동될 수 있으며, 최종 가격·재고는 이동한 판매처에서 확인하세요."
+FORBIDDEN_IN_SAMPLES = ("최저가", "최저", "후기", "리뷰", "평점", "★", "만족", "체험", "사용해", "써 봤", "써봤", "남긴", "후회", "추천")
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    results.append((name, bool(cond), detail))
+    mark = "PASS" if cond else "FAIL"
+    print(f"[{mark}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def attach(page, bucket):
+    page.on("console", lambda msg: bucket["console"].append({"type": msg.type, "text": msg.text}) if msg.type in ("error", "warning") else None)
+    page.on("pageerror", lambda exc: bucket["pageerrors"].append(str(exc)))
+    page.on("requestfailed", lambda req: bucket["failed"].append({"url": req.url, "error": req.failure}))
+    page.on("request", lambda req: bucket["requests"].append(req.url))
+
+
+CARDS_INFO_JS = """() => {
+  return [...document.querySelectorAll('#grid .card')].map(c => {
+    const q = s => c.querySelector(s);
+    const nameEl = q('.card-name');
+    const reasonEl = q('.card-reason');
+    const sparkEl = q('.spark');
+    const trackEl = q('.price-track');
+    const trendEl = q('.trend');
+    const captionEl = q('.price-caption');
+    const polyEl = q('.spark--data polyline');
+    const priceEl = q('.price .price-value');
+    const nameRect = nameEl ? nameEl.getBoundingClientRect() : null;
+    const reasonRect = reasonEl ? reasonEl.getBoundingClientRect() : null;
+    return {
+      id: c.dataset.id,
+      name: nameEl ? nameEl.textContent : '',
+      nameClipped: nameEl ? (nameEl.scrollHeight > nameEl.clientHeight + 1 || nameEl.scrollWidth > nameEl.clientWidth + 1) : true,
+      nameTextOverflow: nameEl ? getComputedStyle(nameEl).textOverflow : null,
+      nameHeight: nameRect ? +nameRect.height.toFixed(1) : null,
+      reason: reasonEl ? reasonEl.textContent : '',
+      reasonLen: reasonEl ? Array.from(reasonEl.textContent.trim()).length : 0,
+      reasonClipped: reasonEl ? (reasonEl.scrollWidth > reasonEl.clientWidth + 1 || reasonEl.scrollHeight > reasonEl.clientHeight + 1) : true,
+      reasonTextOverflow: reasonEl ? getComputedStyle(reasonEl).textOverflow : null,
+      reasonWhiteSpace: reasonEl ? getComputedStyle(reasonEl).whiteSpace : null,
+      reasonHeight: reasonRect ? +reasonRect.height.toFixed(1) : null,
+      price: priceEl ? priceEl.textContent : '',
+      trend: trendEl ? trendEl.textContent.trim() : '',
+      trendClass: trendEl ? trendEl.className : '',
+      priceState: trackEl ? trackEl.dataset.priceState : null,
+      sparkClass: sparkEl ? sparkEl.getAttribute('class') : '',
+      sparkRole: sparkEl ? sparkEl.getAttribute('role') : null,
+      sparkLabel: sparkEl ? (sparkEl.getAttribute('aria-label') || '') : '',
+      hasDataSpark: !!q('.spark--data'),
+      hasPolyline: !!polyEl,
+      polyPoints: polyEl ? polyEl.getAttribute('points').trim().split(/\\s+/).length : 0,
+      hasEmptySpark: !!q('.spark--empty'),
+      caption: captionEl ? captionEl.textContent : '',
+      hasDetails: !!q('details.price-history'),
+      detailsSummary: q('details.price-history summary') ? q('details.price-history summary').textContent.trim() : '',
+      detailsCount: c.querySelectorAll('details.price-history li').length,
+      links: c.querySelectorAll('a').length,
+      isDraft: c.classList.contains('is-draft'),
+    };
+  });
+}"""
+
+
+def cards_info(page):
+    return page.evaluate(CARDS_INFO_JS)
+
+
+GRAPH_JS = """() => {
+  const rectOf = el => { const r = el.getBoundingClientRect(); return {left:+r.left.toFixed(1), right:+r.right.toFixed(1), top:+r.top.toFixed(1), bottom:+r.bottom.toFixed(1), width:+r.width.toFixed(1), height:+r.height.toFixed(1)}; };
+  return [...document.querySelectorAll('#grid .card')].map(c => {
+    const spark = c.querySelector('.price-track .spark');
+    const isData = !!c.querySelector('.price-track .spark--data');
+    const circles = isData ? [...spark.querySelectorAll('circle')] : [];
+    const labels = isData ? [...spark.querySelectorAll('text')].map(t => ({text: t.textContent, cls: t.getAttribute('class'), ...rectOf(t)})) : [];
+    const det = c.querySelector('details.price-history');
+    let detInfo = null;
+    if (det) {
+      const ex = det.querySelector('.spark--expanded');
+      const rows = [...det.querySelectorAll('li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim());
+      let exLabels = [], exCircles = 0, exRect = null, exOverflow = null, exPolygon = false;
+      if (ex) {
+        exRect = rectOf(ex);
+        exCircles = ex.querySelectorAll('circle').length;
+        exPolygon = !!ex.querySelector('polygon.spark-area');
+        exLabels = [...ex.querySelectorAll('text')].map(t => ({text: t.textContent, cls: t.getAttribute('class'), ...rectOf(t)}));
+        exOverflow = ex.scrollWidth > ex.clientWidth + 1;
+      }
+      detInfo = {open: det.open, rows, exCircles, exLabels, exRect, exOverflow, exPolygon};
+    }
+    return {
+      id: c.dataset.id,
+      isData,
+      circleCount: circles.length,
+      firstR: circles.length ? parseFloat(circles[0].getAttribute('r')) : 0,
+      lastR: circles.length ? parseFloat(circles[circles.length - 1].getAttribute('r')) : 0,
+      hasPolygon: isData ? !!spark.querySelector('polygon.spark-area') : false,
+      labels,
+      sparkRect: isData ? rectOf(spark) : null,
+      cardRect: rectOf(c),
+      cardOverflow: c.scrollWidth > c.clientWidth + 1,
+      det: detInfo,
+    };
+  });
+}"""
+
+
+def graph_info(page):
+    return page.evaluate(GRAPH_JS)
+
+
+def inline_label_texts(gc):
+    return [l["text"] for l in gc["labels"]]
+
+
+def label_problems(gc):
+    """라벨 겹침 쌍 · 그래프(카드) 밖으로 넘친 라벨 목록"""
+    bad = overlapping_pairs(gc["labels"])
+    boundary = gc["sparkRect"] or gc["cardRect"]
+    outside = [l["text"] for l in gc["labels"] if l["left"] < boundary["left"] - 0.5 or l["right"] > boundary["right"] + 0.5]
+    return bad, outside
+
+
+def card_state(page):
+    return page.evaluate(
+        """() => {
+          const cards = [...document.querySelectorAll('#grid .card')];
+          return {
+            count: cards.length,
+            names: cards.map(c => c.querySelector('.card-name').textContent),
+            prices: cards.map(c => (c.querySelector('.price strong').textContent || '')),
+            countText: document.getElementById('result-count').textContent.trim(),
+            moreHidden: document.getElementById('more-btn').hidden,
+            moreText: document.getElementById('more-btn').textContent.trim(),
+            emptyHidden: document.getElementById('empty-box').hidden,
+            gridHidden: document.getElementById('grid').hidden,
+            activeTab: (document.querySelector('.tab[aria-selected="true"]') || {}).dataset?.category || null,
+            activeChip: (document.querySelector('.chip[aria-pressed="true"]') || {}).dataset?.partner || null,
+            sortValue: document.getElementById('sort').value,
+          };
+        }"""
+    )
+
+
+def layout_metrics(page):
+    return page.evaluate(
+        """() => {
+          const vw = window.innerWidth, vh = window.innerHeight;
+          const rect = el => { if (!el) return null; const b = el.getBoundingClientRect();
+            return { top:+b.top.toFixed(1), bottom:+b.bottom.toFixed(1), left:+b.left.toFixed(1), right:+b.right.toFixed(1),
+                     width:+b.width.toFixed(1), height:+b.height.toFixed(1) }; };
+          const lineCount = el => {
+            if (!el) return 0;
+            const range = document.createRange(); range.selectNodeContents(el);
+            const tops = new Set([...range.getClientRects()].map(r => Math.round(r.top)));
+            return tops.size;
+          };
+          const q = s => document.querySelector(s);
+          const strip = q('#disclosure-top');
+          const cards = [...document.querySelectorAll('#grid .card')].map((c, i) => {
+            const r = rect(c);
+            return { i, name: c.querySelector('.card-name').textContent, top:r.top, bottom:r.bottom, left:r.left, width:r.width };
+          });
+          const first = q('#grid .card');
+          const thumb = first ? first.querySelector('.thumb') : null;
+          const badge = first ? first.querySelector('.badge') : null;
+          const status = first ? first.querySelector('.chip-status') : null;
+          const fr = rect(first), br = rect(badge), sr = rect(status), tr = rect(thumb);
+          const notice = q('#price-notice');
+          return {
+            vw, vh,
+            scrollW: document.documentElement.scrollWidth,
+            inapp: rect(q('#inapp-banner')), inappLines: lineCount(q('#inapp-text')),
+            masthead: rect(q('.masthead')), wordmark: rect(q('#brand-name')), sub: rect(q('#brand-subtitle')), mail: rect(q('#mail-top')),
+            strip: rect(strip), stripHidden: strip ? strip.hidden : true,
+            stripLines: lineCount(q('#disclosure-short')),
+            stripBg: strip ? getComputedStyle(strip).backgroundColor : null,
+            bodyBg: getComputedStyle(document.body).backgroundColor,
+            stripColor: getComputedStyle(q('#disclosure-short')).color,
+            bannerHidden: q('#banner').hidden, bannerHtml: q('#banner').innerHTML, bannerH: q('#banner').offsetHeight,
+            notice: rect(notice), noticeHidden: notice ? notice.hidden : true, noticeText: notice ? notice.textContent.trim() : '',
+            tabsWrap: rect(q('#tabs-wrap')), tabRadius: getComputedStyle(q('.tab')).borderRadius,
+            toolbar: rect(q('#toolbar')), meta: rect(q('.toolbar-meta')), grid: rect(q('#grid')),
+            cards,
+            visibleCards: cards.filter(c => c.top >= 0 && c.bottom <= vh),
+            firstCard: fr ? {
+              ...fr, draft: first.classList.contains('is-draft'), links: first.querySelectorAll('a').length,
+              hasBtn: !!first.querySelector('.card-btn'),
+              kicker: first.querySelector('.card-kicker')?.textContent || '',
+              name: first.querySelector('.card-name')?.textContent || '',
+              price: first.querySelector('.price strong')?.textContent || '',
+              reason: first.querySelector('.card-reason')?.textContent || '',
+              trend: first.querySelector('.trend')?.textContent.trim() || '',
+              caption: first.querySelector('.price-caption')?.textContent || '',
+              sparkClass: first.querySelector('.spark')?.getAttribute('class') || '',
+              badge: badge?.textContent.trim() || '',
+              badgePos: br ? { dxLeft:+(br.left - fr.left).toFixed(1), dyTop:+(br.top - fr.top).toFixed(1) } : null,
+              status: status?.textContent.trim() || '',
+              statusPos: sr ? { dxRight:+(fr.right - sr.right).toFixed(1), dyTop:+(sr.top - fr.top).toFixed(1) } : null,
+              thumbRatio: tr ? +(tr.height / tr.width).toFixed(3) : null,
+              thumbBg: thumb ? getComputedStyle(thumb).backgroundColor : null,
+              nameFont: getComputedStyle(first.querySelector('.card-name')).fontSize,
+              nameWeight: getComputedStyle(first.querySelector('.card-name')).fontWeight,
+              priceFont: getComputedStyle(first.querySelector('.price strong')).fontSize,
+              priceWeight: getComputedStyle(first.querySelector('.price strong')).fontWeight,
+            } : null,
+            bodyFont: getComputedStyle(document.body).fontFamily,
+            wordmarkFont: getComputedStyle(q('#brand-name')).fontFamily,
+          };
+        }"""
+    )
+
+
+def run():
+    bucket = {"console": [], "pageerrors": [], "failed": [], "requests": []}
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+
+        # ================= 모바일 390×844 =================
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        page = ctx.new_page()
+        attach(page, bucket)
+        page.goto(BASE + "/", wait_until="networkidle")
+        page.wait_for_selector("#grid .card")
+
+        s0 = card_state(page)
+        check("모바일 초기 렌더: 생활비 탭 선택", s0["activeTab"] == "living", str(s0["activeTab"]))
+        check("모바일 초기 카드 12개(페이지 크기) + 더 보기 노출", s0["count"] == 12 and not s0["moreHidden"], f"카드 {s0['count']}개 / 더보기 '{s0['moreText']}' / {s0['countText']}")
+        check("제휴사 필터 초기값 전체", s0["activeChip"] == "all", str(s0["activeChip"]))
+        check("정렬 초기값 최신순", s0["sortValue"] == "latest", s0["sortValue"])
+
+        m = layout_metrics(page)
+        cards = cards_info(page)
+
+        # --- 타이포·톤 ---
+        check("본문 폰트: 모던 고딕 스택(Pretendard 계열, 세리프 없음)",
+              "Pretendard" in m["bodyFont"] and "Apple SD Gothic Neo" in m["bodyFont"] and "Noto Sans KR" in m["bodyFont"]
+              and "Georgia" not in m["bodyFont"] and "Georgia" not in m["wordmarkFont"],
+              m["bodyFont"][:90])
+        check("배경 화이트 · 상단 공정위 띠는 다른 배경색으로 구분",
+              m["bodyBg"] == "rgb(255, 255, 255)" and m["stripBg"] != m["bodyBg"] and m["stripColor"] != "rgb(17, 17, 17)",
+              f"body={m['bodyBg']} / strip={m['stripBg']} / strip글자={m['stripColor']}")
+
+        # --- 인앱 안내 바 (슬림 1줄) ---
+        inapp_txt = page.locator("#inapp-text").inner_text()
+        check("인앱 안내 바: 1줄 · 높이 32~36px · 문구",
+              page.locator("#inapp-banner").is_visible() and "외부 브라우저에서 열기" in inapp_txt
+              and m["inappLines"] == 1 and 28 <= m["inapp"]["height"] <= 36,
+              f"'{inapp_txt}' / 높이 {m['inapp']['height']}px / {m['inappLines']}줄")
+
+        # --- 헤더 ---
+        check("헤더 1줄: VIALIS SELECT + 부제목(h1) + 협업 문의(mailto) · 높이 40~56px",
+              "VIALIS SELECT" in page.locator("#brand-name").inner_text().upper()
+              and page.locator("#brand-subtitle").inner_text() == "생활비 & 여행 준비물"
+              and "vialis.lab@gmail.com" in (page.locator("#mail-top").get_attribute("href") or "")
+              and "협업" in page.locator("#mail-top").inner_text()
+              and 40 <= m["masthead"]["height"] <= 56
+              and abs(m["wordmark"]["top"] - m["mail"]["top"]) < 12,
+              f"워드마크 '{page.locator('#brand-name').inner_text()}' / 부제 '{page.locator('#brand-subtitle').inner_text()}' / 버튼 '{page.locator('#mail-top').inner_text().strip()}' / 헤더 높이 {m['masthead']['height']}px")
+
+        # --- 상단 공정위 슬림 띠 (훼손 금지: 확정형·3사 명시 그대로) ---
+        strip_text = page.locator("#disclosure-short").inner_text()
+        check("상단 공정위 띠: 보이고 · 헤더 직하 · 1~2줄 · 높이 36~52px",
+              (not m["stripHidden"]) and abs(m["strip"]["top"] - m["masthead"]["bottom"]) <= 1.5
+              and 1 <= m["stripLines"] <= 2 and 36 <= m["strip"]["height"] <= 52,
+              f"top {m['strip']['top']} (헤더 bottom {m['masthead']['bottom']}) / 높이 {m['strip']['height']}px / {m['stripLines']}줄")
+        check("상단 공정위 띠 문구: 3사 명시 · 확정형 표현 · 조건부 표현 금지",
+              all(k in strip_text for k in ["광고", "제휴 링크 포함", "쿠팡 파트너스", "네이버 쇼핑 커넥트", "올리브영", "수수료를 제공받습니다"])
+              and "받을 수 있음" not in strip_text and "수수료를 받을 수" not in strip_text
+              and "큐레이터" in strip_text,
+              strip_text)
+        check("상단 띠 → 카테고리 필 → 툴바 → 가격 안내 → 그리드 순서",
+              m["strip"]["bottom"] <= m["tabsWrap"]["top"] + 0.5 <= m["toolbar"]["top"] + 0.5
+              and m["toolbar"]["bottom"] <= m["notice"]["top"] + 0.5
+              and m["notice"]["bottom"] <= m["grid"]["top"] + 0.5,
+              f"strip {m['strip']['bottom']} ≤ tabs {m['tabsWrap']['top']} / toolbar {m['toolbar']['bottom']} ≤ notice {m['notice']['top']} ≤ grid {m['grid']['top']}")
+
+        # --- 빈 배너 슬롯 숨김 ---
+        body_text = page.locator("body").inner_text()
+        check("빈 배너 슬롯(mode: empty) 완전히 숨김: hidden · innerHTML 빈값 · 높이 0 · 문구 없음",
+              m["bannerHidden"] and m["bannerHtml"] == "" and m["bannerH"] == 0 and "협업 배너 자리" not in body_text and "배너 자리" not in body_text,
+              f"hidden={m['bannerHidden']} / innerHTML len={len(m['bannerHtml'])} / 높이 {m['bannerH']}px")
+
+        # --- 가격·재고 기준 안내 ---
+        check("가격·재고 기준 안내: 툴바 아래·그리드 위에 노출(정확한 문구)",
+              (not m["noticeHidden"]) and m["noticeText"] == PRICE_NOTICE and 14 <= m["notice"]["height"] <= 56,
+              f"'{m['noticeText']}' / 높이 {m['notice']['height']}px")
+
+        # --- 첫 화면 카드 노출 (bounding box 실측) ---
+        vis = m["visibleCards"]
+        rows = {}
+        for c in m["cards"]:
+            rows.setdefault(c["top"], []).append(c)
+        row_tops = sorted(rows)
+        row_desc = "; ".join(
+            f"{i+1}행 top {rows[t][0]['top']} bottom {rows[t][0]['bottom']} ({len(rows[t])}장: " + ", ".join(c["name"] for c in rows[t]) + ")"
+            for i, t in enumerate(row_tops[:2])
+        )
+        check("첫 화면(390×844) 안에 2열 카드 1행(2장) 이상 완전 노출 (y < 844)",
+              len(vis) >= 2 and len(rows[row_tops[0]]) == 2 and all(c["top"] < 844 and c["bottom"] <= 844 for c in vis[:2]),
+              f"완전 노출 {len(vis)}개 / {row_desc}")
+        second_top = row_tops[1] if len(row_tops) > 1 else None
+        check("2행 카드도 첫 화면 하단에 걸쳐 노출(자연스러운 이어짐)",
+              second_top is not None and second_top < 844,
+              f"2행 top {second_top} < 844")
+        check("첫 화면: 공정위 띠(top<130) · 카테고리 필 · 검색 · 카드 순으로 한 화면에 들어옴",
+              m["strip"]["top"] < 130 and m["strip"]["bottom"] <= 150 and m["firstCard"]["top"] < 420,
+              f"strip top {m['strip']['top']} / tabs bottom {m['tabsWrap']['bottom']} / toolbar bottom {m['toolbar']['bottom']} / 카드 top {m['firstCard']['top']}")
+
+        # --- 카드 구조 ---
+        fc = m["firstCard"]
+        check("카드: 4:5 썸네일(#F4F3F0) · 제휴사 태그 좌상단 · '준비중' 배지 우상단",
+              abs(fc["thumbRatio"] - 1.25) <= 0.02 and fc["thumbBg"] == "rgb(244, 243, 240)"
+              and fc["badge"] == "쿠팡" and fc["badgePos"]["dxLeft"] <= 14 and fc["badgePos"]["dyTop"] <= 14
+              and fc["status"] == "준비중" and fc["statusPos"]["dxRight"] <= 14 and fc["statusPos"]["dyTop"] <= 14,
+              f"썸네일 비율 {fc['thumbRatio']} (4:5=1.25) / 배지 '{fc['badge']}' 좌 {fc['badgePos']['dxLeft']}·상 {fc['badgePos']['dyTop']} / 상태 '{fc['status']}' 우여백 {fc['statusPos']['dxRight']}·상 {fc['statusPos']['dyTop']}")
+        check("카드 정보 순서: 카테고리 힌트 → 상품명 → 가격+변동 배지 → 스펙 문구 → 스파크라인+기준일",
+              fc["kicker"] == "생활비·생필품" and fc["name"] == "3겹 롤화장지 30롤" and fc["price"] == "18,900원"
+              and fc["reason"] == "3겹·30m×30롤 기준" and fc["trend"] == "예시·제휴 승인 전" and fc["caption"] == "기준일 미확인"
+              and 13 <= float(fc["nameFont"].replace("px", "")) <= 14 and int(fc["nameWeight"]) == 500
+              and 14 <= float(fc["priceFont"].replace("px", "")) <= 15 and int(fc["priceWeight"]) == 700,
+              f"'{fc['kicker']}' / '{fc['name']}' {fc['nameFont']} w{fc['nameWeight']} / '{fc['price']}' {fc['priceFont']} w{fc['priceWeight']} / '{fc['reason']}' / '{fc['trend']}' / '{fc['caption']}'")
+        check("draft 카드: 비활성 버튼 없음 · 링크 없음 · is-draft",
+              fc["draft"] and fc["links"] == 0 and not fc["hasBtn"],
+              f"draft={fc['draft']} links={fc['links']} hasBtn={fc['hasBtn']}")
+        check("카테고리 필: 알약형 라운드(≥100px)", m["tabRadius"] in ("999px",) or float(m["tabRadius"].replace("px", "")) >= 100, f"border-radius {m['tabRadius']}")
+
+        # --- 가격 추적: draft 샘플은 데이터 스파크라인·등락 배지를 절대 지어내지 않는다 ---
+        check("draft 샘플 전 카드(12): '예시·제휴 승인 전' 배지 · '기준일 미확인' · 빈 그래프(SVG) 안내 · 데이터 스파크라인/가격 이력 없음",
+              all(c["trend"] == "예시·제휴 승인 전" and "trend--sample" in c["trendClass"]
+                  and c["priceState"] == "sample" and c["caption"] == "기준일 미확인"
+                  and (not c["hasDataSpark"]) and (not c["hasPolyline"]) and c["hasEmptySpark"] and c["hasEmptySpark"] == (c["sparkClass"] == "spark spark--empty")
+                  and (not c["hasDetails"]) and c["detailsCount"] == 0
+                  for c in cards),
+              "; ".join(f"{c['id']}:{c['trend']}/{c['priceState']}/{c['sparkClass']}/{c['caption']}" for c in cards[:3]) + f" … 총 {len(cards)}장")
+        check("draft 샘플 첫 카드: 스파크라인은 장식용 빈 점선(SVG)이며 가격 수치·날짜 라벨 없음",
+              cards[0]["sparkRole"] in (None, "") and cards[0]["sparkLabel"] == "" and cards[0]["hasEmptySpark"],
+              f"role={cards[0]['sparkRole']!r} aria-label={cards[0]['sparkLabel']!r} class={cards[0]['sparkClass']!r}")
+
+        # --- draft 샘플에 가짜 최저가/후기성·경험 암시 문구 없음 ---
+        hits = [w for w in FORBIDDEN_IN_SAMPLES if w in body_text]
+        check("draft 샘플 화면에 가짜 최저가·후기성/경험 암시 문구 없음",
+              not hits, ("검출: " + ", ".join(hits)) if hits else "검출 0건")
+
+        # --- 모바일 390px 2열 카드: 설명 16자 이내 · 말줄임/잘림 없음 ---
+        def text_checks(card_list, where: str):
+            too_long = [(c["id"], c["reasonLen"], c["reason"]) for c in card_list if c["reasonLen"] > 16 or c["reasonLen"] == 0]
+            clipped = [c["id"] for c in card_list if c["reasonClipped"]]
+            ellipsis = [c["id"] for c in card_list if (c["reasonTextOverflow"] == "ellipsis") or (c["reasonWhiteSpace"] == "nowrap")]
+            check(f"{where} 카드 스펙 설명: 공백 포함 16자 이내 · 말줄임/잘림 없음 (전수 {len(card_list)}장)",
+                  not too_long and not clipped and not ellipsis,
+                  f"최대 {max(c['reasonLen'] for c in card_list)}자 / 초과 {too_long or '없음'} / 잘림 {clipped or '없음'} / ellipsis {ellipsis or '없음'}")
+            name_clipped = [c["id"] for c in card_list if c["nameClipped"] or c["nameTextOverflow"] == "ellipsis"]
+            check(f"{where} 카드 제목: 말줄임/잘림 없음 (전수 {len(card_list)}장)",
+                  not name_clipped,
+                  f"잘림 {name_clipped or '없음'} / 최대 높이 {max(c['nameHeight'] for c in card_list)}px")
+
+        text_checks(cards, "생활비 탭")
+
+        # 스크린샷 (초기 상태)
+        page.mouse.move(2, 2)
+        page.screenshot(path=str(ROOT / "preview-mobile.png"), full_page=True)
+        page.screenshot(path=str(ROOT / "preview-mobile-top.png"), full_page=False)
+
+        # --- 더 보기 ---
+        page.click("#more-btn")
+        s1 = card_state(page)
+        check("더 보기: 12→13개로 증가, 버튼 숨김", s1["count"] == 13 and s1["moreHidden"], f"카드 {s1['count']}개 / {s1['moreText']!r}")
+        cards_all_living = cards_info(page)
+        check("생활비 탭 전체 13장: 스펙 설명 16자 이내 · 잘림 없음",
+              all(1 <= c["reasonLen"] <= 16 and not c["reasonClipped"] for c in cards_all_living),
+              f"최대 {max(c['reasonLen'] for c in cards_all_living)}자 / {sorted(set(c['reason'] for c in cards_all_living))[:4]} …")
+
+        # --- 탭 전환: 여행 준비물 ---
+        page.click('.tab[data-category="travel"]')
+        page.wait_for_timeout(200)
+        s2 = card_state(page)
+        check("탭 전환(여행 준비물): 8개 · activeTab=travel · 더 보기 숨김", s2["activeTab"] == "travel" and s2["count"] == 8 and s2["moreHidden"], f"{s2['countText']} / 카드 {s2['count']}개")
+        travel_cards = cards_info(page)
+        text_checks(travel_cards, "여행 탭")
+        travel_body = page.locator("body").inner_text()
+        hits_travel = [w for w in FORBIDDEN_IN_SAMPLES if w in travel_body]
+        check("여행 탭 draft 샘플에도 가짜 최저가·후기성 문구 없음", not hits_travel, ("검출: " + ", ".join(hits_travel)) if hits_travel else "검출 0건")
+        check("여행 탭 카드도 '예시·제휴 승인 전' + 빈 그래프 안내만 표시",
+              all(c["trend"] == "예시·제휴 승인 전" and c["priceState"] == "sample" and not c["hasDataSpark"] and c["hasEmptySpark"] and c["caption"] == "기준일 미확인" for c in travel_cards),
+              f"{len(travel_cards)}장 전수")
+        page.evaluate("window.scrollTo(0, 0)")
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(250)
+        page.screenshot(path=str(ROOT / "preview-mobile-travel.png"), full_page=True)
+
+        # --- 검색 ---
+        page.fill("#search", "어댑터")
+        page.wait_for_timeout(350)
+        s3 = card_state(page)
+        check("검색 '어댑터' (여행 탭): 1개 '만능 여행용 변환 어댑터'", s3["count"] == 1 and "어댑터" in s3["names"][0], f"{s3['names']} / {s3['countText']}")
+        page.click("#search-clear")
+        page.wait_for_timeout(200)
+        s3b = card_state(page)
+        check("검색 지우기: 8개 복귀", s3b["count"] == 8 and page.locator("#search-clear").is_hidden(), s3b["countText"])
+
+        # --- 제휴사 필터 (여행 탭: 쿠팡) ---
+        page.click('.chip[data-partner="coupang"]')
+        page.wait_for_timeout(200)
+        s4 = card_state(page)
+        check("필터 '쿠팡' (여행 탭): 3개", s4["count"] == 3 and s4["activeChip"] == "coupang", f"{s4['names']}")
+
+        # --- 정렬 ---
+        page.select_option("#sort", "price_asc")
+        page.wait_for_timeout(200)
+        s5 = card_state(page)
+        check("정렬 낮은 가격순: 8,900원 압축팩이 첫 카드", s5["prices"][0] == "8,900원" and "압축팩" in s5["names"][0], f"{s5['names']} / {s5['prices']}")
+        page.select_option("#sort", "price_desc")
+        page.wait_for_timeout(200)
+        s6 = card_state(page)
+        check("정렬 높은 가격순: 24,900원 보조배터리가 첫 카드", s6["prices"][0] == "24,900원" and "보조배터리" in s6["names"][0], f"{s6['names']} / {s6['prices']}")
+        page.select_option("#sort", "latest")
+        page.click('.chip[data-partner="all"]')
+        page.wait_for_timeout(200)
+
+        page.select_option("#sort", "price_desc")
+        page.wait_for_timeout(200)
+        s7 = card_state(page)
+        check("가격 미정 상품은 정렬에서 맨 뒤", s7["names"][-1] == "기내용 캐리어 20인치" and s7["prices"][-1] == "가격 확인 중", f"첫:{s7['names'][0]} / 끝:{s7['names'][-1]} ({s7['prices'][-1]})")
+        page.select_option("#sort", "latest")
+        page.wait_for_timeout(200)
+
+        # --- 생활비 탭 검색·필터 조합 ---
+        page.click('.tab[data-category="living"]')
+        page.wait_for_timeout(250)
+        page.fill("#search", "대용량")
+        page.wait_for_timeout(350)
+        s8 = card_state(page)
+        check("생활비 탭 검색 '대용량': 6개", s8["count"] == 6, f"{s8['count']}개: {s8['names']}")
+        page.click('.chip[data-partner="coupang"]')
+        page.wait_for_timeout(200)
+        s9 = card_state(page)
+        check("검색+필터 조합('대용량'+쿠팡): 4개", s9["count"] == 4, f"{s9['names']}")
+
+        # --- 빈 결과 → 초기화 ---
+        page.fill("#search", "존재하지않는검색어xyz")
+        page.wait_for_timeout(350)
+        s10 = card_state(page)
+        check("빈 결과: 빈 상태 박스 노출", not s10["emptyHidden"] and s10["count"] == 0 and s10["gridHidden"], page.locator("#empty-box .state-title").inner_text())
+        page.click("#reset-filters")
+        page.wait_for_timeout(250)
+        s11 = card_state(page)
+        check("필터 초기화: 생활비 12개 복귀", s11["count"] == 12 and s11["activeChip"] == "all" and page.locator("#search").input_value() == "", s11["countText"])
+
+        # --- 하단 3사 상세 공정위 문구·푸터 (스크린샷) ---
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(350)
+        bottom = page.evaluate(
+            """() => {
+              const vh = window.innerHeight;
+              const r = s => { const e = document.querySelector(s); const b = e.getBoundingClientRect(); return {top:+b.top.toFixed(1), bottom:+b.bottom.toFixed(1), hidden:e.hidden}; };
+              const d = document.getElementById('disclosure');
+              return {
+                vh, detail: r('#disclosure'), footer: r('.footer'),
+                detailText: d.innerText, hasTag: !!d.querySelector('.disclosure-tag'),
+                footerText: document.querySelector('.footer').innerText,
+                mailHref: document.getElementById('mail-bottom').getAttribute('href'),
+              };
+            }"""
+        )
+        page.screenshot(path=str(ROOT / "preview-mobile-mid.png"), full_page=False)
+        check("하단 상세 공정위 문구: 3사 전문 모두 + '경제적 이해관계 표시' 태그",
+              not bottom["detail"]["hidden"]
+              and all(k in bottom["detailText"] for k in ["쿠팡 파트너스 활동의 일환으로", "네이버 쇼핑 커넥트 활동의 일환으로", "올리브영 쇼핑 큐레이터 활동의 일환으로", "제휴 링크 안내", "구매 가격에는 영향이 없습니다"])
+              and bottom["hasTag"],
+              f"{len(bottom['detailText'])}자 / top {bottom['detail']['top']}")
+        check("하단: 상세 공정위 영역 → 푸터 순서 · 스크롤 끝에서 둘 다 화면 안",
+              bottom["detail"]["bottom"] <= bottom["footer"]["top"] + 0.5 and bottom["detail"]["top"] >= 0 and bottom["footer"]["bottom"] <= bottom["vh"] + 0.5,
+              f"detail top {bottom['detail']['top']} bottom {bottom['detail']['bottom']} / footer top {bottom['footer']['top']} bottom {bottom['footer']['bottom']} (vh {bottom['vh']})")
+        check("푸터: 브랜드 · 가격 변동 안내 문구 · 협업 문의 메일 링크",
+              "VIALIS SELECT" in bottom["footerText"].upper() and "vialis.lab@gmail.com" in bottom["footerText"]
+              and "vialis.lab@gmail.com" in (bottom["mailHref"] or "") and PRICE_NOTICE in bottom["footerText"],
+              f"mailto={bottom['mailHref'][:60]} / 안내문구={'있음' if PRICE_NOTICE in bottom['footerText'] else '없음'}")
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(200)
+
+        # --- URL 파라미터 딥링크 ---
+        page.goto(BASE + "/?tab=travel&partner=naver&sort=price_asc", wait_until="networkidle")
+        page.wait_for_selector("#grid .card")
+        s12 = card_state(page)
+        check("딥링크 파라미터(?tab=travel&partner=naver&sort=price_asc) 복원", s12["activeTab"] == "travel" and s12["activeChip"] == "naver" and s12["sortValue"] == "price_asc", f"{s12['countText']} / {s12['names']}")
+
+        # --- 인앱 안내 닫기 → 새로고침 후에도 유지 ---
+        page.goto(BASE + "/", wait_until="networkidle")
+        page.wait_for_selector("#grid .card")
+        page.click("#inapp-close")
+        visible_after_close = page.locator("#inapp-banner").is_visible()
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector("#grid .card")
+        visible_after_reload = page.locator("#inapp-banner").is_visible()
+        check("인앱 안내 닫기 → 새로고침 후 숨김 유지(localStorage)", (not visible_after_close) and (not visible_after_reload), f"닫은 직후 표시={visible_after_close}, 새로고침 후 표시={visible_after_reload}")
+        ctx.close()
+
+        # ================= active 상품 카드 (실측 이력 없음 → 예시 가격·미확인) =================
+        ctx2 = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        page2 = ctx2.new_page()
+        attach(page2, bucket)
+
+        def patch_products(route):
+            resp = route.fetch()
+            data = resp.json()
+            data["products"][0]["status"] = "active"
+            data["products"][0]["url"] = "https://example.com/affiliate/demo-living-001"
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(data, ensure_ascii=False))
+
+        page2.route("**/data/products.json", patch_products)
+        page2.goto(BASE + "/", wait_until="networkidle")
+        page2.wait_for_selector("#grid .card")
+        active_card = page2.evaluate(
+            """() => {
+              const c = document.querySelector('#grid .card');
+              const btn = c.querySelector('.card-btn');
+              const trend = c.querySelector('.trend');
+              const track = c.querySelector('.price-track');
+              const spark = c.querySelector('.spark');
+              return {
+                tag: btn ? btn.tagName : null, href: btn ? btn.getAttribute('href') : null, target: btn ? btn.getAttribute('target') : null,
+                rel: btn ? btn.getAttribute('rel') : null, text: btn ? btn.textContent.trim() : null,
+                draftClass: c.classList.contains('is-draft'), chip: !!c.querySelector('.chip-status'),
+                badge: (c.querySelector('.badge') || {}).textContent?.trim(),
+                trend: trend ? trend.textContent.trim() : '', priceState: track ? track.dataset.priceState : null,
+                sparkClass: spark ? spark.getAttribute('class') : '', hasDataSpark: !!c.querySelector('.spark--data'),
+              };
+            }"""
+        )
+        check("active 상품: <a> 링크 · 새 창 · sponsored · '준비중' 배지 없음",
+              active_card["tag"] == "A" and active_card["href"] == "https://example.com/affiliate/demo-living-001" and active_card["target"] == "_blank"
+              and "sponsored" in (active_card["rel"] or "") and "noopener" in (active_card["rel"] or "")
+              and active_card["chip"] is False and active_card["draftClass"] is False,
+              json.dumps(active_card, ensure_ascii=False))
+        check("active지만 실측 이력 없음: 스파크라인 미렌더 · '예시 가격·미확인' 안내(가짜 그래프 없음)",
+              active_card["trend"] == "예시 가격·미확인" and active_card["priceState"] == "sample"
+              and (not active_card["hasDataSpark"]) and active_card["sparkClass"] == "spark spark--empty",
+              f"trend='{active_card['trend']}' / state={active_card['priceState']} / spark={active_card['sparkClass']}")
+        page2.locator("#grid .card").first.scroll_into_view_if_needed()
+        page2.wait_for_timeout(250)
+        page2.screenshot(path=str(ROOT / "preview-mobile-active-sample.png"), full_page=False)
+        ctx2.close()
+
+        # ================= 가격 스파크라인 fixture (price_history 2건 이상) =================
+        ctx5 = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        page5 = ctx5.new_page()
+        attach(page5, bucket)
+
+        def patch_price_demo(route):
+            resp = route.fetch()
+            data = resp.json()
+            ps = data["products"]
+            ps[0].update({
+                "status": "active", "url": "https://example.com/affiliate/demo-living-001",
+                "price_status": "verified", "checked_at": "2026-12-31", "price": 17900, "price_trend": "down",
+                "price_note": "쿠폰 미적용 기준가",
+                "price_history": [
+                    {"date": "2026-11-30", "price": 19900},
+                    {"date": "2026-12-15", "price": 18900},
+                    {"date": "2026-12-31", "price": 17900},
+                ],
+            })
+            ps[1].update({
+                "status": "active", "url": "https://example.com/affiliate/demo-living-002",
+                "price_status": "verified", "checked_at": "2026-12-31", "price": 13900, "price_trend": "up",
+                "price_history": [
+                    {"date": "2026-12-01", "price": 12900},
+                    {"date": "2026-12-31", "price": 13900},
+                ],
+            })
+            ps[2].update({
+                "status": "active", "url": "https://example.com/affiliate/demo-living-003",
+                "price_status": "verified", "checked_at": "2026-12-31", "price": 15900, "price_trend": "flat",
+                "price_history": [
+                    {"date": "2026-12-01", "price": 15900},
+                    {"date": "2026-12-31", "price": 15900},
+                ],
+            })
+            ps[3].update({
+                "status": "active", "url": "https://example.com/affiliate/demo-living-004",
+                "price_status": "verified", "checked_at": "2026-12-20", "price": 14500, "price_trend": "none",
+                "price_history": [{"date": "2026-12-20", "price": 14500}],
+            })
+            ps[4].update({
+                "status": "active", "url": "https://example.com/affiliate/demo-living-005",
+                "price_status": "verified", "checked_at": "2026-12-31", "price": 18900, "price_trend": "down",
+                "price_history": [
+                    {"date": "2026-10-20", "price": 21900},
+                    {"date": "2026-11-05", "price": 21500},
+                    {"date": "2026-11-19", "price": 20900},
+                    {"date": "2026-12-03", "price": 21100},
+                    {"date": "2026-12-18", "price": 19900},
+                    {"date": "2026-12-31", "price": 18900},
+                ],
+            })
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(data, ensure_ascii=False))
+
+        page5.route("**/data/products.json", patch_price_demo)
+        page5.goto(BASE + "/", wait_until="networkidle")
+        page5.wait_for_selector("#grid .card")
+        demo = cards_info(page5)
+        g5 = graph_info(page5)
+        d0, d1, d2, d3, d4 = demo[0], demo[1], demo[2], demo[3], demo[4]
+        g0, g1, g2, g3, g4 = g5[0], g5[1], g5[2], g5[3], g5[4]
+
+        check("스파크라인 fixture(하락): SVG polyline 3점 · '▼ 하락 5.3%' · '기준일 2026-12-31' · 현재가 17,900원 · role=img aria-label",
+              d0["hasDataSpark"] and d0["hasPolyline"] and d0["polyPoints"] == 3 and d0["sparkClass"] == "spark spark--data spark--down"
+              and d0["trend"] == "▼ 하락 5.3%" and "trend--down" in d0["trendClass"]
+              and d0["caption"] == "기준일 2026-12-31" and d0["price"] == "17,900원" and d0["priceState"] == "tracked"
+              and d0["sparkRole"] == "img" and "가격 추이 3건" in d0["sparkLabel"] and d0["priceState"] != "sample",
+              json.dumps({k: d0[k] for k in ("price", "trend", "caption", "sparkClass", "polyPoints", "sparkLabel")}, ensure_ascii=False))
+        check("스파크라인 fixture(상승): polyline 2점 · '▲ 상승 7.8%' · 현재가 13,900원",
+              d1["hasDataSpark"] and d1["hasPolyline"] and d1["polyPoints"] == 2 and d1["sparkClass"] == "spark spark--data spark--up"
+              and d1["trend"] == "▲ 상승 7.8%" and d1["caption"] == "기준일 2026-12-31" and d1["price"] == "13,900원",
+              json.dumps({k: d1[k] for k in ("price", "trend", "caption", "sparkClass", "polyPoints")}, ensure_ascii=False))
+        check("스파크라인 fixture(유지): polyline 2점(수평) · '유지' · 현재가 15,900원",
+              d2["hasDataSpark"] and d2["hasPolyline"] and d2["polyPoints"] == 2 and d2["sparkClass"] == "spark spark--data spark--flat"
+              and d2["trend"] == "유지" and d2["caption"] == "기준일 2026-12-31" and d2["price"] == "15,900원",
+              json.dumps({k: d2[k] for k in ("price", "trend", "caption", "sparkClass", "polyPoints")}, ensure_ascii=False))
+        check("가격 이력 1건 fixture(active·verified): 스파크라인 미렌더(빈 그래프) · '추적 준비' · '기준일 2026-12-20' · 이력 1건",
+              (not d3["hasDataSpark"]) and d3["hasEmptySpark"] and d3["trend"] == "추적 준비" and "trend--pending" in d3["trendClass"]
+              and d3["caption"] == "기준일 2026-12-20" and d3["price"] == "14,500원" and d3["priceState"] == "pending" and d3["detailsCount"] == 1
+              and g3["circleCount"] == 0 and g3["labels"] == [],
+              json.dumps({k: d3[k] for k in ("price", "trend", "caption", "sparkClass", "detailsSummary")}, ensure_ascii=False))
+        check("fixture 카드의 스펙 설명도 16자 이내 · 잘림 없음 · 데이터 그래프는 로컬 인라인 SVG(외부 참조 없음)",
+              all(1 <= c["reasonLen"] <= 16 and not c["reasonClipped"] for c in demo[:5])
+              and page5.evaluate("""() => [...document.querySelectorAll('.spark--data')].every(s => !s.querySelector('image, use, a') && !s.getAttribute('href') && !s.getAttribute('xlink:href'))"""),
+              f"하락={d0['sparkClass']} / 상승={d1['sparkClass']} / 유지={d2['sparkClass']}")
+
+        # ---- 그래프 업그레이드: 점(circle) + 선(polyline) + 면적(polygon) + 하단 날짜·요일 축 ----
+        check("요일 계산 기준 확인(테스트 기대값): 2026-12-31→목 · 2026-12-15→화 · 2026-11-30→월",
+              ko_wd("2026-12-31") == "목" and ko_wd("2026-12-15") == "화" and ko_wd("2026-11-30") == "월",
+              f"{ko_wd('2026-12-31')}/{ko_wd('2026-12-15')}/{ko_wd('2026-11-30')}")
+
+        d0_bad, d0_out = label_problems(g0)
+        check("가격 그래프(3건·하락): 점(circle) 3개 == 이력 3건 · 마지막 점 더 큼(r) · 선(polyline)·면적(polygon) 모두 있음",
+              g0["circleCount"] == 3 and g0["lastR"] > g0["firstR"] > 0 and g0["hasPolygon"]
+              and d0["hasPolyline"] and d0["polyPoints"] == 3,
+              f"circle {g0['circleCount']}개 (r {g0['firstR']}→{g0['lastR']}) / polygon={g0['hasPolygon']} / polyline {d0['polyPoints']}점")
+        check("가격 그래프(3건) X축 라벨: 11/30(월)·12/15(화)·12/31(목) — 요일 정확 · 라벨 겹침 0건 · 그래프 밖 넘침 0건",
+              inline_label_texts(g0) == ["11/30", "(월)", "12/15", "(화)", "12/31", "(목)"]
+              and not d0_bad and not d0_out and not g0["cardOverflow"],
+              f"라벨 {inline_label_texts(g0)} / 겹침 {d0_bad or '없음'} / 넘침 {d0_out or '없음'} / 카드 가로넘침 {g0['cardOverflow']}")
+        d1_bad, d1_out = label_problems(g1)
+        check("가격 그래프(2건·상승): 점 2개 · X축 라벨 12/01(화)·12/31(목) · 겹침/넘침 0건",
+              g1["circleCount"] == 2 and g1["lastR"] > g1["firstR"] > 0 and g1["hasPolygon"] and d1["polyPoints"] == 2
+              and inline_label_texts(g1) == ["12/01", "(화)", "12/31", "(목)"] and not d1_bad and not d1_out and not g1["cardOverflow"],
+              f"circle {g1['circleCount']}개 / 라벨 {inline_label_texts(g1)} / 겹침 {d1_bad or '없음'}")
+        d2_bad, d2_out = label_problems(g2)
+        check("가격 그래프(2건·유지): 점 2개(수평) · X축 라벨 12/01(화)·12/31(목) · 겹침/넘침 0건",
+              g2["circleCount"] == 2 and g2["hasPolygon"] and d2["polyPoints"] == 2
+              and inline_label_texts(g2) == ["12/01", "(화)", "12/31", "(목)"] and not d2_bad and not d2_out and not g2["cardOverflow"],
+              f"circle {g2['circleCount']}개 / 라벨 {inline_label_texts(g2)} / 겹침 {d2_bad or '없음'}")
+
+        # 6개 이상 이력: 인라인은 시작·중간·끝 3개 지점만 라벨(겹침 방지), 펼침에서는 전부 표시
+        dates6 = ["2026-10-20", "2026-11-05", "2026-11-19", "2026-12-03", "2026-12-18", "2026-12-31"]
+        exp6_inline = [x for ds in (dates6[0], dates6[3], dates6[5]) for x in (ds[5:7] + "/" + ds[8:10], "(" + ko_wd(ds) + ")")]
+        exp6_full = [f"{ds}({ko_wd(ds)})" for ds in dates6]
+        d4_bad, d4_out = label_problems(g4)
+        check("가격 그래프(6건): 점 6개 == 이력 6건 · 인라인은 시작·중간·끝 3개 지점만 날짜+요일 라벨(겹침 0건 · 넘침 0건)",
+              g4["circleCount"] == 6 and g4["lastR"] > g4["firstR"] > 0 and g4["hasPolygon"] and d4["polyPoints"] == 6
+              and inline_label_texts(g4) == exp6_inline and not d4_bad and not d4_out and not g4["cardOverflow"],
+              f"circle {g4['circleCount']}개 / 라벨 {inline_label_texts(g4)} / 기대 {exp6_inline} / 겹침 {d4_bad or '없음'}")
+
+        grid_top = page5.evaluate("document.getElementById('grid').getBoundingClientRect().top + window.pageYOffset")
+        page5.evaluate(f"window.scrollTo(0, {max(0, grid_top - 48)})")
+        page5.wait_for_timeout(250)
+        page5.screenshot(path=str(ROOT / "preview-price-demo.png"), full_page=False)
+
+        # 가격 이력 확장(details) 열기 — 3건 카드
+        page5.locator("#grid .card").nth(0).locator("details.price-history summary").click()
+        page5.wait_for_timeout(200)
+        hist = page5.evaluate(
+            """() => {
+              const d = document.querySelector('#grid .card details.price-history');
+              return {
+                open: d.open,
+                rows: [...d.querySelectorAll('li')].map(li => li.innerText.replace(/\\s+/g, ' ').trim()),
+                note: (d.querySelector('.ph-note') || {}).textContent || '',
+              };
+            }"""
+        )
+        g5_open = graph_info(page5)
+        gd0 = g5_open[0]["det"]
+        check("가격 이력 확장(details) 목록: 3건 날짜+요일·가격 최신순(2026-12-31(목)/2026-12-15(화)/2026-11-30(월)) · price_note 표시",
+              hist["open"] and hist["rows"] == ["2026-12-31(목) 17,900원", "2026-12-15(화) 18,900원", "2026-11-30(월) 19,900원"]
+              and hist["note"] == "쿠폰 미적용 기준가",
+              json.dumps(hist, ensure_ascii=False))
+        ex0_labels = [l["text"] for l in gd0["exLabels"]]
+        ex0_bad = overlapping_pairs(gd0["exLabels"])
+        ex0_out = [l["text"] for l in gd0["exLabels"] if gd0["exRect"] and (l["left"] < gd0["exRect"]["left"] - 0.5 or l["right"] > gd0["exRect"]["right"] + 0.5)]
+        check("펼침 안 확장 그래프(3건): 점 3개·면적·선 · 모든 지점 전체 날짜+요일 라벨 3개(빠짐없음) · 겹침/넘침 0건",
+              gd0["exCircles"] == 3 and gd0["exPolygon"] and ex0_labels == ["2026-11-30(월)", "2026-12-15(화)", "2026-12-31(목)"]
+              and not ex0_bad and not ex0_out and not gd0["exOverflow"] and not g5_open[0]["cardOverflow"]
+              and gd0["exRect"]["left"] >= g5_open[0]["cardRect"]["left"] - 0.5 and gd0["exRect"]["right"] <= g5_open[0]["cardRect"]["right"] + 0.5,
+              f"circle {gd0['exCircles']}개 / 라벨 {ex0_labels} / 겹침 {ex0_bad or '없음'} / 넘침 {ex0_out or '없음'}")
+        page5.wait_for_timeout(150)
+        page5.screenshot(path=str(ROOT / "preview-price-demo-history.png"), full_page=False)
+
+        # 6건 카드 펼침: 확장 그래프에 6개 전체 날짜+요일 · 목록 6건
+        card4 = page5.locator("#grid .card").nth(4)
+        card4.locator("details.price-history summary").click()
+        card4.scroll_into_view_if_needed()
+        page5.wait_for_timeout(200)
+        g5_open4 = graph_info(page5)[4]["det"]
+        ex4_labels = [l["text"] for l in g5_open4["exLabels"]]
+        ex4_bad = overlapping_pairs(g5_open4["exLabels"])
+        ex4_out = [l["text"] for l in g5_open4["exLabels"] if g5_open4["exRect"] and (l["left"] < g5_open4["exRect"]["left"] - 0.5 or l["right"] > g5_open4["exRect"]["right"] + 0.5)]
+        rows4 = g5_open4["rows"]
+        check("6건 카드 펼침: 확장 그래프에 전체 날짜+요일 6개 빠짐없이 · 목록 6건 모두 날짜+요일 · 겹침 0건",
+              g5_open4["exCircles"] == 6 and sorted(ex4_labels) == sorted(exp6_full) and len(ex4_labels) == 6
+              and not ex4_bad and not ex4_out and not g5_open4["exOverflow"]
+              and len(rows4) == 6 and all(f"{ds}({ko_wd(ds)})" in r for ds, r in zip(sorted(dates6, reverse=True), rows4)),
+              f"확장 라벨 {ex4_labels} / 목록 {rows4} / 겹침 {ex4_bad or '없음'}")
+        page5.wait_for_timeout(150)
+        page5.screenshot(path=str(ROOT / "preview-price-demo-many.png"), full_page=False)
+        ctx5.close()
+
+        # ================= 데스크톱 1280×800 그래프 fixture (+ 미국 서부 시간대 UTC 밀림 방지 확인) =================
+        ctx6 = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, timezone_id="America/Los_Angeles")
+        page6 = ctx6.new_page()
+        attach(page6, bucket)
+        page6.route("**/data/products.json", patch_price_demo)
+        page6.goto(BASE + "/", wait_until="networkidle")
+        page6.wait_for_selector("#grid .card")
+        gd = graph_info(page6)
+        dd = cards_info(page6)
+        check("데스크톱 1280×800 fixture(LA 시간대 UTC-8): 점 수 3·2·2·0·6개 일치 · 요일 라벨이 한국(America/Seoul)과 동일(목/화/월) — UTC 밀림 0",
+              [x["circleCount"] for x in gd[:5]] == [3, 2, 2, 0, 6]
+              and inline_label_texts(gd[0]) == ["11/30", "(월)", "12/15", "(화)", "12/31", "(목)"]
+              and inline_label_texts(gd[4]) == exp6_inline
+              and all(x["hasPolygon"] for x in gd[:3] + gd[4:5]),
+              f"circle {[x['circleCount'] for x in gd[:5]]} / 3건 라벨 {inline_label_texts(gd[0])} / 6건 라벨 {inline_label_texts(gd[4])}")
+        desk_problems = []
+        for gc in gd[:5]:
+            bad, out = label_problems(gc)
+            if bad or out or gc["cardOverflow"]:
+                desk_problems.append({"id": gc["id"], "overlap": bad, "outside": out, "cardOverflow": gc["cardOverflow"]})
+        check("데스크톱 fixture: 인라인 그래프 라벨 겹침·가로 넘침 0건(전수 5장) · scrollWidth<=clientWidth",
+              not desk_problems, json.dumps(desk_problems, ensure_ascii=False) if desk_problems else "겹침/넘침 0건")
+        page6.locator("#grid .card").nth(0).locator("details.price-history summary").click()
+        page6.locator("#grid .card").nth(4).locator("details.price-history summary").click()
+        page6.wait_for_timeout(200)
+        gd_open = graph_info(page6)
+        exd0 = gd_open[0]["det"]
+        exd4 = gd_open[4]["det"]
+        exd0_labels = [l["text"] for l in exd0["exLabels"]]
+        exd4_labels = [l["text"] for l in exd4["exLabels"]]
+        desk_open_bad = (overlapping_pairs(exd0["exLabels"]) + overlapping_pairs(exd4["exLabels"])
+                         + ([l["text"] for l in exd0["exLabels"] + exd4["exLabels"] if l["left"] < gd_open[0]["cardRect"]["left"] - 0.5 or l["right"] > gd_open[4]["cardRect"]["right"] + 0.5]))
+        check("데스크톱 펼침 확장 그래프: 3건·6건 모두 전체 날짜+요일 라벨(3개/6개) · 겹침/넘침 0건 · 카드 가로넘침 0건",
+              exd0_labels == ["2026-11-30(월)", "2026-12-15(화)", "2026-12-31(목)"] and sorted(exd4_labels) == sorted(exp6_full)
+              and exd0["exCircles"] == 3 and exd4["exCircles"] == 6 and not desk_open_bad
+              and not exd0["exOverflow"] and not exd4["exOverflow"]
+              and not gd_open[0]["cardOverflow"] and not gd_open[4]["cardOverflow"],
+              f"3건 {exd0_labels} / 6건 {exd4_labels} / 문제 {desk_open_bad or '없음'}")
+        page6.evaluate("window.scrollTo(0, 0)")
+        page6.wait_for_timeout(200)
+        page6.screenshot(path=str(ROOT / "preview-desktop-price-demo.png"), full_page=True)
+        ctx6.close()
+
+        real = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))
+        check("가격 fixture는 응답 가로채기만 사용 — 실제 data/products.json은 draft·이력 0건 상태 그대로 원복",
+              len(real["products"]) == 21 and all(
+                  p.get("status") == "draft" and p.get("price_status") == "sample" and p.get("price_history") == []
+                  and p.get("checked_at") is None and p.get("price_trend") == "none" for p in real["products"]),
+              f"상품 {len(real['products'])}개 / draft {sum(1 for p in real['products'] if p.get('status') == 'draft')}개 / 이력 보유 {sum(1 for p in real['products'] if p.get('price_history'))}개")
+
+        # ================= active 배너 분기 =================
+        ctx4 = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        page4 = ctx4.new_page()
+        attach(page4, bucket)
+
+        def patch_config(route):
+            resp = route.fetch()
+            data = resp.json()
+            data["banner"]["mode"] = "active"
+            data["banner"]["image"] = "assets/favicon.svg"
+            data["banner"]["url"] = "https://example.com/partner-banner"
+            data["banner"]["alt"] = "예시 배너"
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(data, ensure_ascii=False))
+
+        page4.route("**/data/config.json", patch_config)
+        page4.goto(BASE + "/", wait_until="networkidle")
+        page4.wait_for_selector("#grid .card")
+        banner_active = page4.evaluate(
+            """() => {
+              const b = document.getElementById('banner');
+              const r = b.getBoundingClientRect();
+              const a = b.querySelector('a.banner-link');
+              return { hidden: b.hidden, isActive: b.classList.contains('is-active'), height:+r.height.toFixed(1), top:+r.top.toFixed(1),
+                       href: a ? a.getAttribute('href') : null, rel: a ? a.getAttribute('rel') : null, imgSrc: (b.querySelector('img') || {}).getAttribute?.('src') };
+            }"""
+        )
+        check("banner.mode=active: 배너 슬롯 표시 · sponsored 링크 · 이미지",
+              (not banner_active["hidden"]) and banner_active["isActive"] and banner_active["href"] == "https://example.com/partner-banner"
+              and "sponsored" in (banner_active["rel"] or "") and banner_active["imgSrc"] == "assets/favicon.svg" and banner_active["height"] > 0,
+              json.dumps(banner_active, ensure_ascii=False))
+        ctx4.close()
+
+        # ================= 데스크톱 1280×800 =================
+        ctx3 = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+        page3 = ctx3.new_page()
+        attach(page3, bucket)
+        page3.goto(BASE + "/", wait_until="networkidle")
+        page3.wait_for_selector("#grid .card")
+        d = page3.evaluate(
+            """() => {
+              const vh = window.innerHeight;
+              const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return {top:+b.top.toFixed(1), bottom:+b.bottom.toFixed(1), width:+b.width.toFixed(1), height:+b.height.toFixed(1)}; };
+              const cards = [...document.querySelectorAll('#grid .card')].map(c => { const b = c.getBoundingClientRect(); return {top:+b.top.toFixed(1), bottom:+b.bottom.toFixed(1), width:+b.width.toFixed(1)}; });
+              const range = document.createRange(); range.selectNodeContents(document.getElementById('disclosure-short'));
+              const lines = new Set([...range.getClientRects()].map(x => Math.round(x.top))).size;
+              return {
+                vh, scrollW: document.documentElement.scrollWidth,
+                app: r('#app'), strip: r('#disclosure-top'), stripLines: lines, tabs: r('#tabs-wrap'), toolbar: r('#toolbar'), grid: r('#grid'),
+                cols: getComputedStyle(document.getElementById('grid')).gridTemplateColumns.split(' ').length,
+                cards, visible: cards.filter(c => c.top >= 0 && c.bottom <= vh).length,
+                firstRowTop: cards[0].top, firstRowBottom: cards[0].bottom,
+              };
+            }"""
+        )
+        check("데스크톱 1280×800: 중앙 max-width 1120px · 4열 그리드",
+              abs(d["app"]["width"] - 1120) <= 1 and d["cols"] == 4,
+              f"앱 폭 {d['app']['width']}px / 그리드 {d['cols']}열 / 카드 폭 {d['cards'][0]['width']}px")
+        check("데스크톱: 가로 스크롤 없음 · 공정위 띠 1줄 · 첫 화면 카드 4장 이상 완전 노출",
+              d["scrollW"] <= 1280 and d["stripLines"] == 1 and d["visible"] >= 4,
+              f"scrollWidth {d['scrollW']} / 띠 {d['stripLines']}줄 / 완전 노출 {d['visible']}장 (1행 top {d['firstRowTop']} bottom {d['firstRowBottom']})")
+        d_cards = cards_info(page3)
+        d_notice = page3.locator("#price-notice").inner_text().strip()
+        check("데스크톱 카드: '예시·제휴 승인 전' 배지 · 빈 그래프 · 스펙 16자 이내 · 잘림 없음 · 가격 안내 노출",
+              len(d_cards) == 12 and all(c["trend"] == "예시·제휴 승인 전" and not c["hasDataSpark"] and c["hasEmptySpark"]
+                                         and 1 <= c["reasonLen"] <= 16 and not c["reasonClipped"] and not c["nameClipped"] for c in d_cards)
+              and d_notice == PRICE_NOTICE,
+              f"카드 {len(d_cards)}장 / 최대 설명 {max(c['reasonLen'] for c in d_cards)}자 / 안내 '{d_notice}'")
+        page3.mouse.move(2, 2)
+        page3.screenshot(path=str(ROOT / "preview-desktop.png"), full_page=False)
+        page3.screenshot(path=str(ROOT / "preview-desktop-full.png"), full_page=True)
+        ctx3.close()
+
+        browser.close()
+
+    # ================= add_product.py 검증 =================
+    script = ROOT / "scripts" / "add_product.py"
+    r = subprocess.run([sys.executable, str(script), "validate"], capture_output=True, text=True)
+    check("add_product.py validate: 21개 상품 통과", r.returncode == 0 and "[OK] 21개" in r.stdout, (r.stdout.strip().splitlines() or [""])[-1])
+
+    def run_cli(*args):
+        return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True)
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp_data = Path(td) / "products.json"
+        shutil.copyfile(ROOT / "data" / "products.json", tmp_data)
+
+        r_add = run_cli("add", "--data", str(tmp_data), "--category", "living", "--name", "검증용 임시 상품", "--partner", "naver",
+                        "--reason", "임시 스펙 기준", "--price", "1000", "--tags", "임시", "--icon", "box", "--price-note", "쿠폰 미적용 기준가")
+        added = json.loads(tmp_data.read_text(encoding="utf-8"))
+        newp = added["products"][-1]
+        check("add_product.py add(임시): 22개 · living-014 · draft · price_status=sample · checked_at null · price_history [] · price_trend none",
+              r_add.returncode == 0 and len(added["products"]) == 22 and newp.get("id") == "living-014" and newp.get("status") == "draft"
+              and newp.get("price_status") == "sample" and newp.get("checked_at") is None and newp.get("price_history") == []
+              and newp.get("price_trend") == "none" and newp.get("price_note") == "쿠폰 미적용 기준가",
+              f"id={newp.get('id')} / {(r_add.stdout.strip().splitlines() or [''])[-1]}")
+
+        r_draft_checked = run_cli("add", "--data", str(tmp_data), "--category", "living", "--name", "임시2", "--partner", "naver",
+                                  "--reason", "임시", "--price", "1000", "--checked-at", "2026-12-31")
+        check("add_product.py add: draft에 checked_at(실측 기준일) 넣으면 거부(종료 코드 1)",
+              r_draft_checked.returncode == 1 and "checked_at" in r_draft_checked.stdout,
+              (r_draft_checked.stdout.strip().splitlines() or [""])[-1])
+
+        r_draft_price = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9000", "--date", "2026-12-31")
+        check("add_product.py record-price: draft 상품에는 실측 가격 기록 거부(종료 코드 1)",
+              r_draft_price.returncode == 1 and "active" in r_draft_price.stdout,
+              (r_draft_price.stdout.strip().splitlines() or [""])[-1])
+
+        r_act = run_cli("activate", "living-014", "--data", str(tmp_data), "--url", "https://example.com/aff/014")
+        act = json.loads(tmp_data.read_text(encoding="utf-8"))["products"][-1]
+        check("add_product.py activate(임시): active 전환 · url 저장",
+              r_act.returncode == 0 and act["status"] == "active" and act["url"] == "https://example.com/aff/014",
+              f"status={act['status']} url={act['url']}")
+
+        r_bad = run_cli("activate", "living-001", "--data", str(tmp_data), "--url", "not-a-url")
+        check("add_product.py activate: 잘못된 url 거부(종료 코드 1)", r_bad.returncode == 1, (r_bad.stdout.strip().splitlines() or [""])[-1])
+
+        def read_new():
+            return json.loads(tmp_data.read_text(encoding="utf-8"))["products"][-1]
+
+        r_p1 = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "10000", "--date", "2026-12-20", "--note", "쿠폰 미적용 기준가")
+        p1 = read_new()
+        check("record-price 1건째: price_history 1건 · 현재가 10,000원 · verified · checked_at 2026-12-20 · trend none",
+              r_p1.returncode == 0 and p1["price"] == 10000 and p1["price_status"] == "verified" and p1["checked_at"] == "2026-12-20"
+              and p1["price_trend"] == "none" and p1["price_history"] == [{"date": "2026-12-20", "price": 10000}] and p1["price_note"] == "쿠폰 미적용 기준가",
+              (r_p1.stdout.strip().splitlines() or [""])[-1])
+
+        r_p2 = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9500", "--date", "2026-12-31")
+        p2 = read_new()
+        check("record-price 2건째: 하락 자동 계산(down) · 현재가 9,500원 · 기준일 2026-12-31 · 이력 2건",
+              r_p2.returncode == 0 and p2["price"] == 9500 and p2["price_trend"] == "down" and p2["checked_at"] == "2026-12-31"
+              and len(p2["price_history"]) == 2 and p2["price_history"][-1] == {"date": "2026-12-31", "price": 9500},
+              (r_p2.stdout.strip().splitlines() or [""])[-1])
+
+        r_p3 = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9900", "--date", "2027-01-05")
+        p3 = read_new()
+        check("record-price 3건째: 상승 자동 계산(up)", r_p3.returncode == 0 and p3["price_trend"] == "up" and p3["price"] == 9900,
+              (r_p3.stdout.strip().splitlines() or [""])[-1])
+
+        r_p4 = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9900", "--date", "2027-01-06")
+        p4 = read_new()
+        check("record-price 4건째: 동일가 유지(flat) · 기준일 2027-01-06", r_p4.returncode == 0 and p4["price_trend"] == "flat" and p4["checked_at"] == "2027-01-06",
+              (r_p4.stdout.strip().splitlines() or [""])[-1])
+
+        r_dup = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9700", "--date", "2027-01-06")
+        check("record-price: 같은 날짜 중복 기록은 거부(종료 코드 1, --replace 안내)",
+              r_dup.returncode == 1 and "--replace" in r_dup.stdout and len(read_new()["price_history"]) == 4,
+              (r_dup.stdout.strip().splitlines() or [""])[-1])
+
+        r_rep = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9700", "--date", "2027-01-06", "--replace")
+        p5 = read_new()
+        check("record-price --replace: 같은 날짜 덮어쓰기 · 하락(down) 재계산 · 이력 4건 유지",
+              r_rep.returncode == 0 and p5["price"] == 9700 and p5["price_trend"] == "down" and len(p5["price_history"]) == 4
+              and p5["price_history"][-1] == {"date": "2027-01-06", "price": 9700},
+              (r_rep.stdout.strip().splitlines() or [""])[-1])
+
+        r_bad_date = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "9700", "--date", "2026-13-40")
+        check("record-price: 잘못된 날짜 형식 거부(종료 코드 1)", r_bad_date.returncode == 1, (r_bad_date.stdout.strip().splitlines() or [""])[-1])
+
+        r_neg = run_cli("record-price", "living-014", "--data", str(tmp_data), "--price", "-5", "--date", "2027-01-07")
+        check("record-price: 음수 가격 거부(종료 코드 1)", r_neg.returncode == 1, (r_neg.stdout.strip().splitlines() or [""])[-1])
+
+        r_val = run_cli("validate", "--data", str(tmp_data))
+        check("add_product.py validate(임시 파일 22개): 통과", r_val.returncode == 0 and "[OK] 22개" in r_val.stdout, (r_val.stdout.strip().splitlines() or [""])[-1])
+
+        # price_trend가 이력과 어긋나면 검증 실패
+        tampered = json.loads(tmp_data.read_text(encoding="utf-8"))
+        for prod in tampered["products"]:
+            if prod["id"] == "living-014":
+                prod["price_trend"] = "flat"
+        tmp_data.write_text(json.dumps(tampered, ensure_ascii=False, indent=2), encoding="utf-8")
+        r_trend = run_cli("validate", "--data", str(tmp_data))
+        check("validate: price_trend가 price_history 계산값과 다르면 오류(종료 코드 1)",
+              r_trend.returncode == 1 and "price_trend" in r_trend.stdout,
+              (next((ln for ln in r_trend.stdout.splitlines() if "price_trend" in ln), "") or "")[:120])
+
+        # draft 샘플에 실측 이력을 심으면 검증 실패
+        tampered2 = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))
+        tampered2["products"][0]["price_history"] = [{"date": "2026-12-01", "price": 18900}]
+        tmp_data.write_text(json.dumps(tampered2, ensure_ascii=False, indent=2), encoding="utf-8")
+        r_dhist = run_cli("validate", "--data", str(tmp_data))
+        check("validate: draft 상품에 price_history를 넣으면 오류(종료 코드 1)",
+              r_dhist.returncode == 1 and "price_history" in r_dhist.stdout,
+              (next((ln for ln in r_dhist.stdout.splitlines() if "price_history" in ln), "") or "")[:120])
+
+        # price가 마지막 이력 가격과 다르면 검증 실패 (active)
+        tampered3 = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))
+        tampered3["products"][0].update({"status": "active", "url": "https://example.com/aff/001", "price_status": "verified",
+                                         "checked_at": "2026-12-31", "price": 18900, "price_trend": "down",
+                                         "price_history": [{"date": "2026-12-01", "price": 19900}, {"date": "2026-12-31", "price": 17900}]})
+        tmp_data.write_text(json.dumps(tampered3, ensure_ascii=False, indent=2), encoding="utf-8")
+        r_mis = run_cli("validate", "--data", str(tmp_data))
+        check("validate: active 상품의 price가 마지막 price_history 가격과 다르면 오류(종료 코드 1)",
+              r_mis.returncode == 1 and "price_history" in r_mis.stdout,
+              (next((ln for ln in r_mis.stdout.splitlines() if "price_history" in ln), "") or "")[:120])
+
+    # 실제 데이터가 임시 테스트로 오염되지 않았는지 재확인
+    final_real = json.loads((ROOT / "data" / "products.json").read_text(encoding="utf-8"))
+    check("테스트 후 실제 data/products.json: 21개 · draft · price_history 0건 유지(임시 테스트 데이터 없음)",
+          len(final_real["products"]) == 21 and all(p.get("status") == "draft" and p.get("price_history") == [] for p in final_real["products"])
+          and sorted(p.name for p in ROOT.joinpath("data").glob("*")) == ["config.json", "products.json"],
+          f"상품 {len(final_real['products'])}개 / data 폴더: {sorted(p.name for p in (ROOT / 'data').glob('*'))}")
+
+    # ================= 요청/오류 정리 =================
+    external = [u for u in bucket["requests"] if not u.startswith(BASE) and not u.startswith("data:")]
+    check("외부 요청 0건 (모든 요청이 로컬 BASE)",
+          len(external) == 0,
+          f"총 요청 {len(bucket['requests'])}건 / 외부 {len(external)}건" + (f" — {external[:3]}" if external else ""))
+
+    print("\n== 콘솔/오류 수집 ==")
+    print("console error/warning:", json.dumps(bucket["console"], ensure_ascii=False))
+    print("pageerror:", json.dumps(bucket["pageerrors"], ensure_ascii=False))
+    print("requestfailed:", json.dumps(bucket["failed"], ensure_ascii=False))
+
+    check("JS 콘솔 에러·경고 0건 · 페이지 에러 0건 · 실패 요청 0건",
+          len(bucket["console"]) == 0 and len(bucket["pageerrors"]) == 0 and len(bucket["failed"]) == 0,
+          f"console={len(bucket['console'])}, pageerror={len(bucket['pageerrors'])}, failed={len(bucket['failed'])}")
+
+    failed = [r for r in results if not r[1]]
+    print(f"\n== 결과: {len(results) - len(failed)}/{len(results)} PASS ==")
+    for name, _, detail in failed:
+        print(f"  FAIL: {name} — {detail}")
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(run())
