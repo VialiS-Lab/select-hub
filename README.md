@@ -167,12 +167,15 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 |---|---|---|
 | **예시 (sample)** | `draft`이거나 `price_status: "sample"` | 가격 옆 `예시·제휴 승인 전` 배지(활성 상품이면 `예시 가격·미확인`), 빈 점선 그래프, `기준일 미확인`. 스파크라인·등락률·가격 이력 없음 |
 | **추적 준비 (pending)** | `active` + `verified`지만 `price_history` 1건 이하 | `추적 준비` 배지, 빈 그래프, `기준일 YYYY-MM-DD`, 이력 1건이면 `가격 이력 1건` 접기/펼치기 |
-| **추적 중 (tracked)** | `active` + `price_status != "sample"` + `price_history` 2건 이상 | 로컬 인라인 SVG 스파크라인 + `▼ 하락 x.x%` / `▲ 상승 x.x%` / `유지` 배지 + `기준일 YYYY-MM-DD` + `가격 이력 N건` 펼침(날짜·가격 최신순, `price_note`) |
+| **추적 중 (tracked)** | `active` + `price_status != "sample"` + `price_history` 2건 이상 | 로컬 인라인 SVG 가격 그래프(점 `circle` + 연결선 `polyline` + 옅은 면적 `polygon`, 마지막 점 강조) + `▼ 하락 x.x%` / `▲ 상승 x.x%` / `유지` 배지 + `기준일 YYYY-MM-DD` + `가격 이력 N건` 펼침(날짜+요일·가격 최신순, `price_note`, 전체 날짜+요일 확장 그래프) |
 
 - 등락률은 **직전 기록 대비** 마지막 기록의 변화율입니다.
 - `price_history`가 2건 이상이면 저장된 `price_trend`와 무관하게 이력에서 자동 계산한 값을 사용합니다(데이터가 진실).
 - **`draft` 샘플은 절대 실제 최저가나 실측 가격 이력을 지어내지 않습니다.** `draft`에 `price_history`·`checked_at`·`price_trend != "none"`·`price_status: "verified"`가 들어오면 `validate`가 거부합니다.
-- 그래프는 외부 라이브러리·이미지 없이 `app.js`가 인라인 SVG(`polyline`)로 그리고, 데이터가 없으면 장식용 빈 점선 SVG만 둡니다.
+- 그래프는 외부 라이브러리·이미지 없이 `app.js`가 인라인 SVG로 그리고, 데이터가 없으면 장식용 빈 점선 SVG만 둡니다.
+  - 카드 인라인 그래프: 각 이력 지점에 점(`circle`, 마지막 현재 지점은 더 크게)을 찍고 선(`polyline`)으로 잇고 옅은 면적(`polygon`)을 채웁니다. 색은 하락=그린, 상승=레드, 유지=슬레이트/그레이.
+  - 하단 X축: 지점마다 `MM/DD` + `(요일)` 두 줄 라벨. 요일은 `new Date('YYYY-MM-DD' + 'T00:00:00')`(로컬 자정 기준)으로 계산해 UTC 밀림이 없습니다.
+  - 지점이 5개 이하면 모든 지점에 라벨, 6개 이상이면 겹침 방지를 위해 인라인은 시작·중간·끝 3개 지점만 표시합니다. `<details>` 펼침 안의 목록과 확장 그래프에는 **모든 지점의 전체 날짜+요일(`2026-12-31(목)`)**이 빠짐없이 표시됩니다(확장 그래프는 겹치면 여러 줄로 번갈아 배치).
 
 ---
 
@@ -312,7 +315,7 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 - **정렬**: `최신순`(added_at 내림차순) / `낮은 가격순` / `높은 가격순` (가격 미정 상품은 뒤로).
 - **더 보기**: 페이지 크기(기본 12)씩 추가 표시, 남은 개수 표시.
 - **URL 동기화**: 탭·필터·검색어·정렬이 주소 파라미터와 동기화되어 링크 공유·딥링크 가능.
-- **접근성**: 탭 `role="tab"` + 좌우 방향키 이동, 필터 칩 `aria-pressed`, 결과 수 `aria-live`, 스파크라인 `role="img"` + `aria-label`(날짜·가격 추이), 빈 그래프 `aria-hidden`.
+- **접근성**: 탭 `role="tab"` + 좌우 방향키 이동, 필터 칩 `aria-pressed`, 결과 수 `aria-live`, 가격 그래프 `role="img"` + `aria-label`(날짜·요일·가격 추이), 빈 그래프 `aria-hidden`.
 - **인앱 안내 바**: 닫으면 `localStorage`에 기억되어 다시 보이지 않음(키: `vialis-select.inapp-dismissed`).
 
 ---
@@ -336,8 +339,10 @@ python3 scripts/verify_browser.py http://127.0.0.1:8765
 | `preview-mobile-travel.png` | 모바일 여행 준비물 탭 전체 페이지 |
 | `preview-mobile-mid.png` | 모바일 390×844 최하단(3사 상세 공정위 문구·가격 변동 안내 푸터) |
 | `preview-mobile-active-sample.png` | `active` 전환 시 "상품 보기 ↗" 링크 활성 상태(실측 이력 없음 → `예시 가격·미확인`·빈 그래프, 실제 데이터는 draft 유지) |
-| `preview-price-demo.png` | **가격 스파크라인 fixture**(응답 가로채기): 하락(▼ 5.3%)·상승(▲ 7.8%)·유지·추적 준비 4종 렌더링 |
-| `preview-price-demo-history.png` | 같은 fixture에서 `가격 이력` 펼침(날짜·가격 최신순, `price_note`) |
+| `preview-price-demo.png` | **가격 그래프 fixture**(응답 가로채기): 하락(▼ 5.3%)·상승(▲ 7.8%)·유지·추적 준비 4종 — 점+선+면적, 하단 날짜·요일 축 |
+| `preview-price-demo-history.png` | 같은 fixture에서 `가격 이력` 펼침(전체 날짜+요일 확장 그래프 · 날짜+요일·가격 최신순 목록 · `price_note`) |
+| `preview-price-demo-many.png` | 이력 6건 카드: 인라인은 시작·중간·끝만 라벨(겹침 방지) · 펼침에는 전체 날짜+요일 6개(여러 줄)와 목록 |
+| `preview-desktop-price-demo.png` | 데스크톱 1280×800 그래프 fixture(미국 서부 시간대에서도 요일 동일 — UTC 밀림 방지, 펼침 3건·6건 포함) |
 | `preview-desktop.png`, `preview-desktop-full.png` | 데스크톱 1280×800 (중앙 1120px·4열 그리드) |
 
 > `preview-price-demo*.png`는 브라우저 응답(`data/products.json`)만 가로채 만든 시연용 이미지입니다. 테스트 종료 후 실제 `data/products.json`은 21개 전부 `draft`·`price_status: "sample"`·`price_history: []`·`checked_at: null` 상태 그대로입니다.

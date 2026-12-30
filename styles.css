@@ -711,6 +711,10 @@ img {
 .spark {
   display: block;
   width: 100%;
+  height: auto;
+}
+
+.spark--empty {
   height: 20px;
 }
 
@@ -719,6 +723,12 @@ img {
   stroke-width: 1;
   stroke-dasharray: 2 3;
   vector-effect: non-scaling-stroke;
+}
+
+.spark-base {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
 }
 
 .spark-line {
@@ -736,6 +746,49 @@ img {
 .spark-area { fill: rgba(17, 17, 17, 0.05); stroke: none; }
 .spark--down .spark-area { fill: rgba(28, 107, 69, 0.08); }
 .spark--up .spark-area { fill: rgba(176, 58, 46, 0.08); }
+.spark--flat .spark-area { fill: rgba(107, 107, 107, 0.08); }
+
+.spark-dot {
+  fill: var(--ink);
+  stroke: #ffffff;
+  stroke-width: 1.2;
+}
+
+.spark--down .spark-dot { fill: #1c6b45; }
+.spark--up .spark-dot { fill: #b03a2e; }
+.spark--flat .spark-dot { fill: #6b6b6b; }
+
+.spark-dot--last {
+  stroke-width: 1.4;
+}
+
+.spark-label {
+  font-family: var(--font);
+  font-size: 8.4px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  fill: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-label--date {
+  font-weight: 600;
+  fill: var(--text);
+}
+
+.spark-label--dow {
+  font-size: 7.6px;
+}
+
+.spark--expanded {
+  margin: 2px 0 1px;
+}
+
+.spark--expanded .spark-label {
+  font-size: 7.4px;
+  font-weight: 500;
+  fill: var(--muted);
+}
 
 .price-caption {
   margin: 3px 0 0;

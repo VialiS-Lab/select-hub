@@ -641,28 +641,129 @@
     '</div>';
   }
 
-  function sparklineSvg(history, trend) {
-    var W = 120, H = 28, PX = 3, PY = 4;
+  /* ---------- 요일 계산 (UTC 밀림 방지: 로컬 자정 기준) ---------- */
+
+  var WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function weekdayKo(dateStr) {
+    var s = String(dateStr || '');
+    if (!DATE_RE.test(s)) return '';
+    // 'T00:00:00'(Z 없음) = 로컬 자정. UTC로 해석하면 시간대에 따라 하루가 밀린다.
+    var d = new Date(s + 'T00:00:00');
+    if (isNaN(d.getTime())) return '';
+    return WEEKDAY_KO[d.getDay()] || '';
+  }
+
+  function shortDate(dateStr) {
+    var m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+    return m ? m[1] + '/' + m[2] : String(dateStr || '');
+  }
+
+  function dateWithWeekday(dateStr) {
+    var w = weekdayKo(dateStr);
+    return w ? dateStr + '(' + w + ')' : String(dateStr);
+  }
+
+  /* ---------- 가격 그래프 (점+선+면적, 하단 날짜·요일 축) ---------- */
+
+  function chartGeometry(history, width, padX, top, bottom) {
     var prices = history.map(function (h) { return h.price; });
     var min = Math.min.apply(null, prices);
     var max = Math.max.apply(null, prices);
     var flat = max === min;
     var span = max - min;
-    var step = (W - PX * 2) / (history.length - 1);
-    var points = history.map(function (h, i) {
-      var x = PX + i * step;
-      var y = flat ? H / 2 : (H - PY) - ((h.price - min) / span) * (H - PY * 2);
-      return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+    var n = history.length;
+    var step = n > 1 ? (width - padX * 2) / (n - 1) : 0;
+    return history.map(function (h, i) {
+      var x = n > 1 ? padX + i * step : width / 2;
+      var y = flat ? (top + bottom) / 2 : bottom - ((h.price - min) / span) * (bottom - top);
+      return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
     });
-    var line = points.map(function (p) { return p[0] + ',' + p[1]; }).join(' ');
-    var area = PX + ',' + (H - 1) + ' ' + line + ' ' + (W - PX) + ',' + (H - 1);
+  }
+
+  function chartDotsSvg(points) {
+    return points.map(function (p, i) {
+      var last = i === points.length - 1;
+      return '<circle class="spark-dot' + (last ? ' spark-dot--last' : '') + '" cx="' + p.x + '" cy="' + p.y + '" r="' +
+        (last ? 3.6 : 2.6) + '"></circle>';
+    }).join('');
+  }
+
+  // 카드 인라인 그래프: 지점이 5개 이하면 전부, 6개 이상은 시작·중간·끝만 라벨 표시(겹침 방지)
+  function axisLabelIndexes(n) {
+    if (n <= 5) {
+      var all = [];
+      for (var i = 0; i < n; i++) all.push(i);
+      return all;
+    }
+    var mid = Math.round((n - 1) / 2);
+    var picked = [0];
+    if (mid > 0 && mid < n - 1) picked.push(mid);
+    picked.push(n - 1);
+    return picked;
+  }
+
+  function sparklineSvg(history, trend) {
+    var W = 160, H = 60, PAD_X = 14, TOP = 6, BOTTOM = 32, BASE = 34;
+    var pts = chartGeometry(history, W, PAD_X, TOP, BOTTOM);
+    var line = pts.map(function (p) { return p.x + ',' + p.y; }).join(' ');
+    var area = pts[0].x + ',' + BASE + ' ' + line + ' ' + pts[pts.length - 1].x + ',' + BASE;
     var label = '가격 추이 ' + history.length + '건: ' + history.map(function (h) {
-      return h.date + ' ' + formatPrice(h.price);
+      return dateWithWeekday(h.date) + ' ' + formatPrice(h.price);
     }).join(' → ');
+    var picked = axisLabelIndexes(history.length);
+    var labels = history.map(function (h, i) {
+      if (picked.indexOf(i) < 0) return '';
+      var p = pts[i];
+      return '<text class="spark-label spark-label--date" x="' + p.x + '" y="46" text-anchor="middle">' + escapeHtml(shortDate(h.date)) + '</text>' +
+        '<text class="spark-label spark-label--dow" x="' + p.x + '" y="56.5" text-anchor="middle">' + escapeHtml('(' + weekdayKo(h.date) + ')') + '</text>';
+    }).join('');
     return '<svg class="spark spark--data spark--' + escapeHtml(trend) + '" viewBox="0 0 ' + W + ' ' + H + '" ' +
-      'preserveAspectRatio="none" role="img" aria-label="' + escapeHtml(label) + '">' +
+      'role="img" aria-label="' + escapeHtml(label) + '" data-points="' + history.length + '">' +
+      '<line class="spark-base" x1="' + PAD_X + '" y1="' + BASE + '" x2="' + (W - PAD_X) + '" y2="' + BASE + '" vector-effect="non-scaling-stroke"></line>' +
       '<polygon class="spark-area" points="' + area + '"></polygon>' +
       '<polyline class="spark-line" points="' + line + '" vector-effect="non-scaling-stroke"></polyline>' +
+      chartDotsSvg(pts) + labels +
+    '</svg>';
+  }
+
+  function estimateTextWidth(text, fontSize) {
+    var w = 0;
+    for (var i = 0; i < text.length; i++) {
+      w += (text.charCodeAt(i) >= 0x1100 ? 1.0 : 0.62) * fontSize;
+    }
+    return w;
+  }
+
+  // 펼침(details) 안 확장 그래프: 모든 지점에 전체 날짜+요일 라벨을 겹치지 않게 여러 줄(R행 번갈아)로 배치
+  function expandedChartSvg(history, trend) {
+    var W = 160, PAD_X = 34, TOP = 6, BOTTOM = 30, BASE = 32.5, FONT = 7.4, ROW_H = 10, GAP = 5;
+    var n = history.length;
+    var pts = chartGeometry(history, W, PAD_X, TOP, BOTTOM);
+    var line = pts.map(function (p) { return p.x + ',' + p.y; }).join(' ');
+    var area = pts[0].x + ',' + BASE + ' ' + line + ' ' + pts[n - 1].x + ',' + BASE;
+    var widest = 0;
+    history.forEach(function (h) {
+      widest = Math.max(widest, estimateTextWidth(dateWithWeekday(h.date), FONT) + GAP);
+    });
+    var step = n > 1 ? (W - PAD_X * 2) / (n - 1) : W;
+    var rows = 1;
+    while (rows < n && step * rows < widest) rows++;
+    var H = Math.ceil(BASE + 11 + (rows - 1) * ROW_H + 5);
+    var label = '가격 이력 그래프 ' + n + '건: ' + history.map(function (h) {
+      return dateWithWeekday(h.date) + ' ' + formatPrice(h.price);
+    }).join(' → ');
+    var labels = history.map(function (h, i) {
+      var row = i % rows;
+      return '<text class="spark-label spark-label--full" x="' + pts[i].x + '" y="' + (BASE + 11 + row * ROW_H) + '" text-anchor="middle">' +
+        escapeHtml(dateWithWeekday(h.date)) + '</text>';
+    }).join('');
+    return '<svg class="spark spark--data spark--expanded spark--' + escapeHtml(trend) + '" viewBox="0 0 ' + W + ' ' + H + '" ' +
+      'role="img" aria-label="' + escapeHtml(label) + '" data-points="' + n + '" data-rows="' + rows + '">' +
+      '<line class="spark-base" x1="' + PAD_X + '" y1="' + BASE + '" x2="' + (W - PAD_X) + '" y2="' + BASE + '" vector-effect="non-scaling-stroke"></line>' +
+      '<polygon class="spark-area" points="' + area + '"></polygon>' +
+      '<polyline class="spark-line" points="' + line + '" vector-effect="non-scaling-stroke"></polyline>' +
+      chartDotsSvg(pts) + labels +
     '</svg>';
   }
 
@@ -677,13 +778,14 @@
     if (!history.length) return '';
     var labels = state.config.price_labels;
     var rows = history.slice().reverse().map(function (h) {
-      return '<li><span class="ph-date">' + escapeHtml(h.date) + '</span>' +
+      return '<li><span class="ph-date">' + escapeHtml(dateWithWeekday(h.date)) + '</span>' +
         '<span class="ph-price">' + formatPrice(h.price) + '</span></li>';
     }).join('');
+    var graph = tracking.tracked ? '<div class="ph-chart">' + expandedChartSvg(history, product.price_trend) + '</div>' : '';
     var note = product.price_note ? '<p class="ph-note">' + escapeHtml(product.price_note) + '</p>' : '';
     return '<details class="price-history">' +
       '<summary>' + escapeHtml(labels.history) + ' <span class="ph-count">' + history.length + '건</span></summary>' +
-      '<ul>' + rows + '</ul>' + note +
+      graph + '<ul>' + rows + '</ul>' + note +
     '</details>';
   }
 
