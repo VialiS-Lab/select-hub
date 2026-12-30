@@ -17,6 +17,7 @@
     partner: 'all',
     query: '',
     sort: 'latest',
+    view: 'list',
     shown: FALLBACK_PAGE_SIZE
   };
 
@@ -59,11 +60,14 @@
         state.partner = partnerIds.indexOf(params.get('partner')) >= 0 ? params.get('partner') : 'all';
         state.query = (params.get('q') || '').slice(0, 80);
         state.sort = sortIds.indexOf(params.get('sort')) >= 0 ? params.get('sort') : (state.config.sort.default || 'latest');
+        // 기본 보기 = 컴팩트 리스트(list). ?view=grid 로만 카드형 시작.
+        state.view = params.get('view') === 'grid' ? 'grid' : 'list';
         state.shown = pageSize();
 
         applyConfig();
         renderTabs();
         renderChips();
+        syncViewState();
         bindEvents();
         render();
         el.loading.hidden = true;
@@ -108,6 +112,7 @@
     el.searchInput = document.getElementById('search');
     el.searchClear = document.getElementById('search-clear');
     el.chips = document.getElementById('partner-chips');
+    el.viewToggle = document.getElementById('view-toggle');
     el.resultCount = document.getElementById('result-count');
     el.sortSelect = document.getElementById('sort');
     el.previewNote = document.getElementById('preview-note');
@@ -513,6 +518,7 @@
 
     syncTabState();
     syncChipState();
+    syncViewState();
     el.sortSelect.value = state.sort;
 
     el.resultCount.innerHTML = '총 <strong>' + items.length + '</strong>개 상품';
@@ -546,6 +552,18 @@
     var chips = el.chips.querySelectorAll('.chip');
     for (var i = 0; i < chips.length; i++) {
       chips[i].setAttribute('aria-pressed', chips[i].dataset.partner === state.partner ? 'true' : 'false');
+    }
+  }
+
+  function syncViewState() {
+    if (el.grid) {
+      el.grid.classList.toggle('is-list', state.view === 'list');
+      el.grid.setAttribute('data-view', state.view);
+    }
+    if (!el.viewToggle) return;
+    var buttons = el.viewToggle.querySelectorAll('.view-btn');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute('aria-pressed', buttons[i].dataset.view === state.view ? 'true' : 'false');
     }
   }
 
@@ -585,12 +603,15 @@
     var detailsHtml = priceDetailsHtml(product, tracking);
 
     var actionHtml = openable
-      ? '<div class="card-foot"><a class="card-btn" href="' + escapeHtml(product.url) + '" target="_blank" rel="noopener noreferrer sponsored">상품 보기 <span class="btn-arrow" aria-hidden="true">↗</span></a></div>'
+      ? '<div class="card-foot"><a class="card-btn" href="' + escapeHtml(product.url) + '" target="_blank" rel="noopener noreferrer sponsored" aria-label="상품 보기"><span class="btn-label">상품 보기</span> <span class="btn-arrow" aria-hidden="true">↗</span></a></div>'
       : '';
+
+    var rowStatusHtml = openable ? '' : '<span class="row-status">' + escapeHtml(statusLabel) + '</span>';
 
     return '<article class="card' + (openable ? '' : ' is-draft') + '" data-id="' + escapeHtml(product.id || '') + '">' +
       thumb +
       '<div class="card-body">' +
+        rowStatusHtml +
         '<p class="card-kicker">' + escapeHtml(cat.label) + '</p>' +
         '<h3 class="card-name">' + escapeHtml(product.name || '') + '</h3>' +
         priceHtml +
@@ -857,6 +878,17 @@
       render();
     });
 
+    if (el.viewToggle) {
+      el.viewToggle.addEventListener('click', function (event) {
+        var btn = event.target.closest('.view-btn');
+        if (!btn || !btn.dataset.view) return;
+        if (state.view === btn.dataset.view) return;
+        state.view = btn.dataset.view === 'grid' ? 'grid' : 'list';
+        updateUrl();
+        render();
+      });
+    }
+
     el.moreBtn.addEventListener('click', function () {
       state.shown += pageSize();
       render();
@@ -928,6 +960,7 @@
       if (state.partner !== 'all') params.set('partner', state.partner);
       if (state.query.trim()) params.set('q', state.query.trim());
       if (state.sort !== (state.config.sort.default || 'latest')) params.set('sort', state.sort);
+      if (state.view === 'grid') params.set('view', 'grid');
       var qs = params.toString();
       var next = window.location.pathname + (qs ? '?' + qs : '');
       window.history.replaceState(null, '', next);

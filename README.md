@@ -3,7 +3,7 @@
 데이터 분리형 정적 큐레이션 사이트 MVP입니다.
 HTML을 손대지 않고 `data/products.json`에 항목을 추가하면 카드가 늘어나고, 탭(생활비·생필품 / 여행 준비물)·제휴사 필터·검색·정렬·더 보기가 자동으로 동작합니다.
 
-- 디자인: **C안 · 에디토리얼 매거진형(29CM / 오늘의집 계열)** — 화이트 배경, 모던 고딕(`Pretendard` 계열), 고대비 블랙/차콜, 여백과 정렬 중심의 2열(모바일)·4열(데스크톱) 그리드.
+- 디자인: **C안 · 에디토리얼 매거진형(29CM / 오늘의집 계열)** — 화이트 배경, 모던 고딕(`Pretendard` 계열), 고대비 블랙/차콜, 여백과 정렬 중심. **기본 보기는 컴팩트 리스트형(1행 1상품, 작은 60px 썸네일, 모바일 첫 화면에 상품 4개 이상)**이고, 툴바 정렬 옆 토글(`리스트`/`카드`)로 기존 2열(모바일)·4열(데스크톱) 카드형으로 전환할 수 있습니다.
 - 상단 공정위 표시: 헤더 직하 1~2줄 슬림 띠(`disclosure.short_text`, 확정형·3사 명시) + 페이지 하단 3사 상세 문구.
 - 빈 배너 슬롯(`banner.mode: "empty"`)은 자리를 만들지 않고 완전히 숨김(`mode: "active"`일 때만 표시).
 - 빌드 도구 없음 (순수 HTML/CSS/JS, 외부 CDN·트래커·외부 이미지 요청 0건)
@@ -45,7 +45,7 @@ python3 -m http.server 8000
 ```
 
 - 모바일 폭 확인: 브라우저 개발자도구 → 기기 모드 → 390px
-- 딥링크 파라미터 지원: `?tab=travel`, `?partner=coupang`, `?q=어댑터`, `?sort=price_asc` (조합 가능)
+- 딥링크 파라미터 지원: `?tab=travel`, `?partner=coupang`, `?q=어댑터`, `?sort=price_asc`, `?view=grid` (조합 가능, `view` 생략 시 기본 리스트 보기)
 
 ---
 
@@ -256,6 +256,7 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
   - Build command: (비움)
   - Build output directory: `/`
 - **직접 업로드**: `npx wrangler pages deploy . --project-name=vialis-select` (또는 대시보드 Direct Upload에 폴더 드래그)
+- 배포 주소(현재): `https://select-hub-473.pages.dev` — GitHub `VialiS-Lab/select-hub` main 브랜치에 push하면 자동 빌드·배포(빌드 명령 없음, Cloudflare Pages 무료 티어).
 
 ### C. 참고: 인포크링크 등 멀티링크와 함께
 
@@ -313,8 +314,10 @@ python3 scripts/add_product.py record-price living-001 --price 17400 --date 2027
 - **검색**: 상품명·스펙 문구·태그·제휴사명을 공백 단위 AND 조건으로 필터 (입력 후 140ms 디바운스).
 - **제휴사 필터**: `전체` / `쿠팡` / `네이버` / `올리브영`.
 - **정렬**: `최신순`(added_at 내림차순) / `낮은 가격순` / `높은 가격순` (가격 미정 상품은 뒤로).
+- **보기 전환(리스트/카드)**: 툴바 정렬 옆 아이콘 토글. **기본값은 `list`(컴팩트 리스트형, 1행 1상품, 썸네일 60px·데스크톱 64px, 데스크톱은 2열 행)** — 한 화면에 상품이 많이 보이도록 밀도를 높였습니다(모바일 390×844 첫 화면 4개 이상 완전 노출, 데스크톱 8개). `grid`를 누르면 기존 2열(데스크톱 4열) 카드형으로 전환. `?view=grid` 딥링크로만 카드형으로 시작하며, 주소에 view 파라미터가 없으면 항상 리스트 보기로 시작합니다(선택은 localStorage에 저장하지 않음).
+  - 리스트 행 구성: 좌측 60×60 정사각 썸네일(+좌상단 제휴사 도트 배지) · 중앙 상품명·한 줄 스펙·가격+변동 배지·미니 가격 그래프(점+선+면적, 하단 날짜·요일 라벨)·가격 이력 펼침 · 우상단 `active`은 `보기 ↗` 미니 버튼 / `draft`은 `준비중` 미니 태그.
 - **더 보기**: 페이지 크기(기본 12)씩 추가 표시, 남은 개수 표시.
-- **URL 동기화**: 탭·필터·검색어·정렬이 주소 파라미터와 동기화되어 링크 공유·딥링크 가능.
+- **URL 동기화**: 탭·필터·검색어·정렬·보기(`view=grid`일 때만)가 주소 파라미터와 동기화되어 링크 공유·딥링크 가능.
 - **접근성**: 탭 `role="tab"` + 좌우 방향키 이동, 필터 칩 `aria-pressed`, 결과 수 `aria-live`, 가격 그래프 `role="img"` + `aria-label`(날짜·요일·가격 추이), 빈 그래프 `aria-hidden`.
 - **인앱 안내 바**: 닫으면 `localStorage`에 기억되어 다시 보이지 않음(키: `vialis-select.inapp-dismissed`).
 
@@ -334,15 +337,16 @@ python3 scripts/verify_browser.py http://127.0.0.1:8765
 
 | 스크린샷 | 내용 |
 |---|---|
-| `preview-mobile-top.png` | 모바일 390×844 스크롤 전 첫 화면(공정위 슬림 띠·가격 안내·카드 1행 완전 노출·2행 상단) |
-| `preview-mobile.png` | 모바일 390px 전체 페이지(생활비·생필품 탭) |
-| `preview-mobile-travel.png` | 모바일 여행 준비물 탭 전체 페이지 |
+| `preview-mobile-top.png` | 모바일 390×844 첫 화면(기본 **리스트 뷰**: 상품 4개 완전 노출 + 5번째 걸침, 공정위 슬림 띠·가격 안내·정렬/보기 토글) |
+| `preview-mobile.png` | 모바일 390px 전체 페이지(카드 그리드 뷰로 전환한 상태, 생활비·생필품 탭) |
+| `preview-mobile-travel.png` | 모바일 여행 준비물 탭 전체 페이지(리스트 뷰) |
 | `preview-mobile-mid.png` | 모바일 390×844 최하단(3사 상세 공정위 문구·가격 변동 안내 푸터) |
-| `preview-mobile-active-sample.png` | `active` 전환 시 "상품 보기 ↗" 링크 활성 상태(실측 이력 없음 → `예시 가격·미확인`·빈 그래프, 실제 데이터는 draft 유지) |
-| `preview-price-demo.png` | **가격 그래프 fixture**(응답 가로채기): 하락(▼ 5.3%)·상승(▲ 7.8%)·유지·추적 준비 4종 — 점+선+면적, 하단 날짜·요일 축 |
+| `preview-mobile-active-sample.png` | `active` 전환 시 상품 보기 링크 활성 상태(실측 이력 없음 → `예시 가격·미확인`·빈 그래프, 실제 데이터는 draft 유지) |
+| `preview-price-demo.png` | **가격 그래프 fixture**(응답 가로채기, 리스트 뷰): 하락(▼ 5.3%)·상승(▲ 7.8%)·유지·추적 준비 4종 — 점+선+면적, 하단 날짜·요일 축 |
 | `preview-price-demo-history.png` | 같은 fixture에서 `가격 이력` 펼침(전체 날짜+요일 확장 그래프 · 날짜+요일·가격 최신순 목록 · `price_note`) |
 | `preview-price-demo-many.png` | 이력 6건 카드: 인라인은 시작·중간·끝만 라벨(겹침 방지) · 펼침에는 전체 날짜+요일 6개(여러 줄)와 목록 |
+| `preview-desktop.png`, `preview-desktop-full.png` | 데스크톱 1280×800 기본 **리스트 뷰**(2열 컴팩트 행, 첫 화면 8개 완전 노출) |
+| `preview-desktop-grid.png` | 데스크톱 1280×800 카드(grid) 뷰(중앙 1120px·4열 그리드) |
 | `preview-desktop-price-demo.png` | 데스크톱 1280×800 그래프 fixture(미국 서부 시간대에서도 요일 동일 — UTC 밀림 방지, 펼침 3건·6건 포함) |
-| `preview-desktop.png`, `preview-desktop-full.png` | 데스크톱 1280×800 (중앙 1120px·4열 그리드) |
 
 > `preview-price-demo*.png`는 브라우저 응답(`data/products.json`)만 가로채 만든 시연용 이미지입니다. 테스트 종료 후 실제 `data/products.json`은 21개 전부 `draft`·`price_status: "sample"`·`price_history: []`·`checked_at: null` 상태 그대로입니다.

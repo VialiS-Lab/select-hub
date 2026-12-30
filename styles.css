@@ -400,10 +400,12 @@ img {
   display: flex;
   flex: 1;
   min-width: 0;
-  gap: 6px;
+  gap: 3px;
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 12px), transparent);
 }
 
 .chips::-webkit-scrollbar {
@@ -414,14 +416,14 @@ img {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--bg);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -465,7 +467,7 @@ img {
   -webkit-appearance: none;
   appearance: none;
   height: 28px;
-  padding: 0 18px 0 2px;
+  padding: 0 16px 0 2px;
   border: 0;
   border-radius: 0;
   background-color: transparent;
@@ -1179,6 +1181,236 @@ img {
   .disclosure-detail {
     padding-top: 24px;
     padding-bottom: 26px;
+  }
+}
+
+/* ---------- 보기 전환(리스트/카드) + 컴팩트 리스트 뷰 (기본) ---------- */
+
+.view-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.view-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted-2);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.view-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.view-btn:hover {
+  color: var(--ink);
+}
+
+.view-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.row-status {
+  display: none;
+}
+
+.grid.is-list {
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0;
+  row-gap: 0;
+  padding: 2px var(--pad) 0;
+}
+
+.grid.is-list .card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  column-gap: 11px;
+  align-items: start;
+  padding: 9px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.grid.is-list .thumb {
+  width: 60px;
+  height: 60px;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+}
+
+.grid.is-list .thumb-icon {
+  width: 56%;
+  max-width: 34px;
+}
+
+.grid.is-list .badge {
+  top: 3px;
+  left: 3px;
+  height: 15px;
+  padding: 0 4px;
+  gap: 3px;
+  font-size: 8.5px;
+  border-radius: 3px;
+}
+
+.grid.is-list .badge .dot {
+  width: 4px;
+  height: 4px;
+}
+
+.grid.is-list .chip-status {
+  display: none;
+}
+
+.grid.is-list .card-body {
+  padding: 0;
+  min-width: 0;
+}
+
+.grid.is-list .card-kicker {
+  display: none;
+}
+
+.grid.is-list .card-name {
+  min-height: 0;
+  margin: 0;
+  padding-right: 54px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.32;
+}
+
+.grid.is-list .card-reason {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.grid.is-list .price {
+  margin: 3px 0 0;
+  gap: 2px 5px;
+}
+
+.grid.is-list .price strong {
+  font-size: 14.5px;
+}
+
+.grid.is-list .trend {
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9.5px;
+}
+
+.grid.is-list .price-track {
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.grid.is-list .spark--empty {
+  height: 16px;
+}
+
+.grid.is-list .spark--data {
+  max-width: 190px;
+}
+
+.grid.is-list .price-caption {
+  margin: 2px 0 0;
+  font-size: 9.5px;
+}
+
+.grid.is-list .price-history {
+  margin-top: 3px;
+}
+
+.grid.is-list .card-foot {
+  position: absolute;
+  top: 9px;
+  right: 0;
+  margin: 0;
+}
+
+.grid.is-list .card-btn {
+  gap: 2px;
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.grid.is-list .card-btn .btn-label {
+  display: none;
+}
+
+.grid.is-list .card-btn::before {
+  content: "보기";
+}
+
+.grid.is-list .row-status {
+  display: inline-flex;
+  align-items: center;
+  position: absolute;
+  top: 9px;
+  right: 0;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(17, 17, 17, 0.78);
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .grid.is-list {
+    padding-top: 4px;
+  }
+}
+
+@media (min-width: 960px) {
+  .grid.is-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+    padding-top: 6px;
+  }
+
+  .grid.is-list .card {
+    grid-template-columns: 64px minmax(0, 1fr);
+    column-gap: 12px;
+    padding: 11px 0 12px;
+  }
+
+  .grid.is-list .thumb {
+    width: 64px;
+    height: 64px;
+  }
+
+  .grid.is-list .card-name {
+    font-size: 13.5px;
+  }
+
+  .view-btn {
+    width: 26px;
+    height: 26px;
   }
 }
 
