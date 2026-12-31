@@ -3,11 +3,11 @@
 데이터 분리형 정적 큐레이션 사이트 MVP입니다.
 HTML을 손대지 않고 `data/products.json`에 항목을 추가하면 카드가 늘어나고, **탭(생필품 / 여행 준비물 2탭 분리) · 탭 안 소분류 목록화(섹션 그룹 + 소분류 칩)**·제휴사 필터·검색·정렬·더 보기가 자동으로 동작합니다.
 
-- 디자인: **C안 · 에디토리얼 매거진형(29CM / 오늘의집 계열)** — 화이트 배경, 모던 고딕(`Pretendard` 계열), 고대비 블랙/차콜, 여백과 정렬 중심. **기본 보기는 컴팩트 리스트형(1행 1상품, 작은 60px 썸네일, 모바일 첫 화면에 상품 3개 이상 + 4번째 걸침)**이고, 툴바 정렬 옆 토글(`리스트`/`카드`)로 기존 2열(모바일)·4열(데스크톱) 카드형으로 전환할 수 있습니다.
+- 디자인: **C안 · 에디토리얼 매거진형(29CM / 오늘의집 계열)** — 화이트 배경, 모던 고딕 **Pretendard Variable 자체 호스팅**(워드마크 `VIALIS SELECT`까지 전부 같은 고딕으로 통일), 고대비 블랙/차콜, 여백과 정렬 중심. **기본 보기는 컴팩트 리스트형(1행 1상품, 작은 60px 썸네일, 모바일 첫 화면에 상품 3개 이상 + 4번째 걸침)**이고, 툴바 정렬 옆 토글(`리스트`/`카드`)로 기존 2열(모바일)·4열(데스크톱) 카드형으로 전환할 수 있습니다.
 - 탭 안 목록화: 기본 최신순에서는 상품이 **소분류(group) 섹션 헤더**(예: `욕실·세탁 6`) 아래로 묶여 표시되고, 탭 바로 아래 **소분류 칩(전체 + 각 소분류)**으로 한 소분류만 바로 좁혀 볼 수 있습니다. 검색·제휴사 필터에서는 매칭되는 섹션만 남고 빈 섹션은 숨깁니다. 가격순 정렬(`price_asc`/`price_desc`)에서는 소분류 구분 없이 전체 가격순 평면 목록입니다.
 - 상단 공정위 표시: 헤더 직하 1~2줄 슬림 띠(`disclosure.short_text`, 확정형·3사 명시) + 페이지 하단 3사 상세 문구.
 - 빈 배너 슬롯(`banner.mode: "empty"`)은 자리를 만들지 않고 완전히 숨김(`mode: "active"`일 때만 표시).
-- 빌드 도구 없음 (순수 HTML/CSS/JS, 외부 CDN·트래커·외부 이미지 요청 0건)
+- 빌드 도구 없음 (순수 HTML/CSS/JS, 외부 CDN·트래커·외부 이미지·외부 폰트 요청 0건 — Pretendard 웹폰트도 자체 호스팅)
 - GitHub Pages 브랜치 배포 / Cloudflare Pages 무료 호스팅 그대로 호환
 - 제휴 승인 전에는 모든 카드가 `status: "draft"` + `price_status: "sample"`이며, **상태 배지 "준비중"·"예시·제휴 승인 전" 배지·빈 그래프·기준일 미확인** 상태로만 표시됩니다. 실제 제휴 `url`과 실측 `price_history`가 쌓인 `active` 상품에서만 링크("상품 보기 ↗")와 가격 스파크라인·변동 배지·기준일이 열립니다.
 
@@ -25,11 +25,13 @@ select-hub/
 │  └─ products.json        상품 목록 (여기만 늘리면 됨)
 ├─ assets/
 │  ├─ favicon.svg
-│  └─ icons/*.svg          로컬 라인 아이콘 14종 (타사 이미지·로고 없음)
+│  ├─ icons/*.svg          로컬 라인 아이콘 14종 (타사 이미지·로고 없음)
+│  └─ fonts/               Pretendard Variable 자체 호스팅 (공식 Dynamic Subset 중 17청크 449KB + LICENSE.txt)
 ├─ scripts/
 │  ├─ add_product.py       상품 추가·활성화·실측 가격 기록·검증 CLI
 │  └─ verify_browser.py    Playwright headless Chromium 실측 검증·스크린샷 생성
 ├─ preview-*.png           검증 스크린샷
+├─ _headers                Cloudflare Pages 응답 헤더 (/assets/fonts/* 1년 캐시)
 └─ README.md
 ```
 
@@ -225,6 +227,15 @@ python3 scripts/add_product.py record-price essentials-001 --price 17400 --date 
 
 `styles.css` 맨 위 `:root` 변수(`--bg`, `--thumb`, `--ink`, `--muted`, `--line`, `--font` 등)만 바꾸면 전체 톤이 바뀝니다.
 
+#### Pretendard 웹폰트(자체 호스팅)
+
+- 출처: **orioncactus/pretendard v1.3.9** — `dist/web/variable/pretendardvariable-dynamic-subset.css`(가변 `wght 45–920`, `unicode-range` 청크). 라이선스는 SIL OFL 1.1이며 전문은 `assets/fonts/LICENSE.txt`.
+- 이 사이트 문자 집합에 쓰이는 **17청크**(`assets/fonts/PretendardVariable.subset.{13,70,73,78,79–91}.woff2`, 합계 449KB)만 두었습니다. 상용 한글 1,360자 + 라틴·숫자·기호를 덮어, 모바일 첫 화면 기준 **14청크 360KB**만 전송됩니다(나머지는 쓰이지 않아 요청되지 않음).
+- `styles.css` 상단에 그 17청크의 `@font-face`(family `Pretendard Variable`)가 원본 그대로(경로만 `assets/fonts/…`) 들어 있습니다. 나머지 희귀 음절 범위는 스택의 다음 폰트로 자연 대체됩니다.
+- **새 상품·문구에 Pretendard가 필요한 청크가 빠졌다면**: 공식 `pretendardvariable-dynamic-subset.css`에서 해당 `subset.N.woff2`를 `assets/fonts/`에 복사하고 그 `@font-face` 블록을 `styles.css` 상단에 추가합니다(같은 경로 규칙).
+- `index.html`에서 핵심 청크 하나(`subset.91.woff2`: 라틴·숫자·최빈도 한글)를 `<link rel="preload" as="font" crossorigin>`로 먼저 받습니다.
+- 서체 변경 시 `verify_browser.py`의 `document.fonts` loaded 검증·전 요소 `font-family` 통일 검증·자체 호스팅(전송 KB) 검증이 함께 갱신됩니다.
+
 ### 카드 상태 규칙 (C안)
 
 | 상태 | 썸네일 | 정보 영역 |
@@ -332,7 +343,7 @@ python3 scripts/add_product.py record-price essentials-001 --price 17400 --date 
 
 ## 9. 화면 검증 스크립트 (선택)
 
-Playwright(headless Chromium)로 레이아웃·공정위 표시·가격 추적 상태·2탭·소분류 섹션 목록화(섹션 순서·개수·소속·헤더 위치)·소분류 칩·검색·필터·정렬·더 보기·빈 결과·딥링크(`?tab`·`?group`)·인앱 안내 닫기·active 링크/배너 렌더링·콘솔 에러 0건·외부 요청 0건·`add_product.py` 검증(`validate`/`add --group`/`activate`/`record-price`/`saving`·`living`·잘못된 `group` 거부)까지 자동 점검하고 `preview-*.png` 스크린샷을 다시 만듭니다.
+Playwright(headless Chromium)로 레이아웃·공정위 표시·가격 추적 상태·2탭·소분류 섹션 목록화(섹션 순서·개수·소속·헤더 위치)·소분류 칩·검색·필터·정렬·더 보기·빈 결과·딥링크(`?tab`·`?group`)·인앱 안내 닫기·active 링크/배너 렌더링·**Pretendard 웹폰트 로드(`document.fonts` loaded, 400/500/600/700/800 check, 워드마크 포함 전 요소 `font-family` 통일, 자체 호스팅 전송량, `tabular-nums`)**·콘솔 에러 0건·외부 요청 0건·`add_product.py` 검증(`validate`/`add --group`/`activate`/`record-price`/`saving`·`living`·잘못된 `group` 거부)까지 자동 점검하고 `preview-*.png` 스크린샷을 다시 만듭니다.
 
 ```bash
 cd work/select-hub
