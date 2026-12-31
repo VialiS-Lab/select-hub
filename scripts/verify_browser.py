@@ -450,6 +450,81 @@ def layout_metrics(page):
     )
 
 
+FONTS_JS = """async () => {
+  await document.fonts.ready;
+  const faces = [...document.fonts].filter(f => /Pretendard/i.test(f.family));
+  const loaded = faces.filter(f => f.status === 'loaded');
+  const specs = {
+    w400: '400 16px "Pretendard Variable"',
+    w500: '500 13px "Pretendard Variable"',
+    w600: '600 13px "Pretendard Variable"',
+    w700: '700 15px "Pretendard Variable"',
+    w800: '800 14px "Pretendard Variable"',
+  };
+  const checks = {};
+  for (const k of Object.keys(specs)) checks[k] = document.fonts.check(specs[k], '가나다 ABC 123');
+  const fam = sel => { const el = document.querySelector(sel); return el ? getComputedStyle(el).fontFamily : null; };
+  const fams = {
+    body: fam('body'),
+    wordmark: fam('#brand-name'),
+    footerBrand: fam('#footer-brand'),
+    tab: fam('#tabs .tab'),
+    subchip: fam('#subtabs .subchip'),
+    chip: fam('#partner-chips .chip'),
+    search: fam('#search'),
+    sort: fam('#sort'),
+    cardName: fam('#grid .card .card-name'),
+    cardReason: fam('#grid .card .card-reason'),
+    price: fam('#grid .card .price strong'),
+    badge: fam('#grid .card .badge'),
+    rowStatus: fam('#grid .card .row-status'),
+    status: fam('#grid .card .chip-status'),
+    moreBtn: fam('#more-btn'),
+    footer: fam('.footer'),
+    disclosure: fam('#disclosure-short'),
+  };
+  const tnum = sel => { const el = document.querySelector(sel); return el ? getComputedStyle(el).fontVariantNumeric : null; };
+  const nums = {
+    price: tnum('#grid .card .price strong'),
+    tabCount: tnum('#tabs .tab .tab-count'),
+    subchipCount: tnum('#subtabs .subchip .subchip-count'),
+    groupCount: tnum('#grid .group .group-count'),
+    resultCount: tnum('#result-count'),
+    rowStatus: tnum('#grid .card .row-status'),
+  };
+  const wmEl = document.querySelector('#brand-name');
+  const wm = wmEl ? getComputedStyle(wmEl) : null;
+  const wordmark = wm ? { weight: wm.fontWeight, letterSpacing: wm.letterSpacing, fontSize: wm.fontSize, transform: wm.textTransform, family: wm.fontFamily } : null;
+  const fontRes = performance.getEntriesByType('resource')
+    .filter(e => /\\/assets\\/fonts\\//.test(e.name))
+    .map(e => ({ name: e.name.split('/').pop(), transfer: e.transferSize, encoded: e.encodedBodySize, status: e.responseStatus, duration: +e.duration.toFixed(1) }));
+  let cssFontFaces = 0;
+  const externalSrc = [];
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch (e) { continue; }
+    for (const r of rules) {
+      if (r.type === 5) {
+        cssFontFaces++;
+        const src = r.style.getPropertyValue('src') || '';
+        if (/https?:\\/\\//i.test(src)) externalSrc.push(src.slice(0, 80));
+      }
+    }
+  }
+  const fontLinks = [...document.querySelectorAll('link[href]')].map(l => l.getAttribute('href')).filter(h => /fonts\\.(googleapis|gstatic)|jsdelivr|unpkg|cdn/i.test(h));
+  return {
+    faces: faces.length,
+    loaded: loaded.length,
+    loadedFamilies: [...new Set(loaded.map(f => f.family))],
+    checks, fams, nums, wordmark, fontRes, cssFontFaces, externalSrc, fontLinks,
+  };
+}"""
+
+
+def fonts_info(page):
+    return page.evaluate(FONTS_JS)
+
+
 def run():
     bucket = {"console": [], "pageerrors": [], "failed": [], "requests": []}
 
@@ -525,10 +600,38 @@ def run():
         cards = cards_info(page)
 
         # --- 타이포·톤 ---
-        check("본문 폰트: 모던 고딕 스택(Pretendard 계열, 세리프 없음)",
-              "Pretendard" in m["bodyFont"] and "Apple SD Gothic Neo" in m["bodyFont"] and "Noto Sans KR" in m["bodyFont"]
-              and "Georgia" not in m["bodyFont"] and "Georgia" not in m["wordmarkFont"],
-              m["bodyFont"][:90])
+        check("본문 폰트: 모던 고딕 스택(Pretendard Variable 최우선 · Apple SD Gothic Neo · Noto Sans KR, 세리프 없음)",
+              "Pretendard Variable" in m["bodyFont"] and "Pretendard" in m["bodyFont"] and "Apple SD Gothic Neo" in m["bodyFont"] and "Noto Sans KR" in m["bodyFont"]
+              and "Georgia" not in m["bodyFont"] and "Georgia" not in m["wordmarkFont"]
+              and "Pretendard Variable" in m["wordmarkFont"],
+              m["bodyFont"][:120])
+
+        # --- Pretendard 웹폰트 실제 로드·통일·자체 호스팅 ---
+        fi = fonts_info(page)
+        font_res = fi["fontRes"]
+        font_bytes = sum((r["encoded"] or 0) for r in font_res)
+        check("웹폰트 Pretendard Variable 실제 loaded: document.fonts에 Pretendard family 로드 · 400/500/600/700/800 웨이트 check 모두 true",
+              fi["loaded"] >= 10 and all(fi["checks"].values()) and "Pretendard Variable" in fi["loadedFamilies"],
+              f"@font-face {fi['faces']}개 중 loaded {fi['loaded']}개 / families={fi['loadedFamilies']} / checks={fi['checks']}")
+        bad_fam = [k for k, v in fi["fams"].items() if not v or not v.startswith('"Pretendard Variable"')]
+        bad_serif = [k for k, v in fi["fams"].items() if v and ("Georgia" in v or "serif" in v.lower().replace("sans-serif", ""))]
+        check("타이포 통일: 본문·워드마크·푸터 브랜드·탭·소분류 칩·제휴사 칩·검색·정렬·상품명·가격·배지·상태·버튼·공정위 띠 모두 최상위 'Pretendard Variable' (세리프/명조 0)",
+              not bad_fam and not bad_serif,
+              f"미적용 {bad_fam or '없음'} / 세리프 {bad_serif or '없음'} / 확인 {len(fi['fams'])}종")
+        check("Pretendard 자체 호스팅: 폰트 요청 전부 로컬 /assets/fonts/PretendardVariable.subset.*.woff2(200) · 전송 합계 700KB 이하 · CSS @font-face src 전부 로컬 · 외부 폰트 link 0건",
+              len(font_res) >= 10 and all(r["name"].startswith("PretendardVariable.subset.") and r["name"].endswith(".woff2") and r["status"] == 200 for r in font_res)
+              and font_bytes <= 700_000 and fi["cssFontFaces"] >= 17 and len(fi["externalSrc"]) == 0 and len(fi["fontLinks"]) == 0,
+              f"폰트 요청 {len(font_res)}건 / 전송 {font_bytes / 1024:.1f}KB / @font-face {fi['cssFontFaces']}개 / 외부 src {fi['externalSrc'] or 0} / 외부 링크 {fi['fontLinks'] or 0}")
+        check("숫자 정렬: 가격·탭 개수·소분류 개수·섹션 개수·결과 수·상태 배지 font-variant-numeric = tabular-nums",
+              all(v == "tabular-nums" for v in fi["nums"].values()),
+              json.dumps(fi["nums"], ensure_ascii=False))
+        wm = fi["wordmark"] or {}
+        wm_ls = float((wm.get("letterSpacing") or "0px").replace("px", ""))
+        check("워드마크 'VIALIS SELECT': Pretendard Variable · 800 · uppercase · letter-spacing 0.07em(14px에서 0.98px) · 세리프 없음",
+              (wm.get("family") or "").startswith('"Pretendard Variable"') and wm.get("weight") == "800" and wm.get("transform") == "uppercase"
+              and abs(wm_ls - 0.98) <= 0.05 and "serif" not in (wm.get("family") or "").lower().replace("sans-serif", ""),
+              json.dumps(wm, ensure_ascii=False))
+
         check("배경 화이트 · 상단 공정위 띠는 다른 배경색으로 구분",
               m["bodyBg"] == "rgb(255, 255, 255)" and m["stripBg"] != m["bodyBg"] and m["stripColor"] != "rgb(17, 17, 17)",
               f"body={m['bodyBg']} / strip={m['stripBg']} / strip글자={m['stripColor']}")
